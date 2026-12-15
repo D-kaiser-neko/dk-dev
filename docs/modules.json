@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "modules": {
+    "binde": {
+      "aliases": ["binde解包", "解包"],
+      "version": "0.1.0",
+      "type": "go",
+      "entry": "binde",
+      "source": "binde二进制解包",
+      "data_dir": null
+    },
+    "infile": {
+      "aliases": ["infile文件注入", "文件注入"],
+      "version": "0.1.0",
+      "type": "c",
+      "entry": "infile",
+      "source": "infile文件注入",
+      "data_dir": "infile文件注入"
+    }
+  }
+}
