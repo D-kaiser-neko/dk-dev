@@ -1,140 +1,84 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if ! command -v jq >/dev/null 2>&1; then
-  echo "error: jq is required. install: pkg install jq" >&2
-  exit 1
-fi
-
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+REPO_URL="https://github.com/D-kaiser-neko/dk-dev.git"
 
-TARGET_ID=""
-if [ $# -ge 1 ]; then
-  TARGET_ID="$1"
+# ─── 颜色（仅 TTY 输出）───
+if [ -t 1 ]; then
+  C_RESET=$'\033[0m'
+  C_BOLD=$'\033[1m'
+  C_DIM=$'\033[2m'
+  C_YELLOW=$'\033[1;33m'
+  C_CYAN=$'\033[1;36m'
+  C_GREEN=$'\033[1;32m'
+  C_GRAY=$'\033[90m'
+else
+  C_RESET=""; C_BOLD=""; C_DIM=""
+  C_YELLOW=""; C_CYAN=""; C_GREEN=""; C_GRAY=""
 fi
 
-# ─────── helper ───────
-
-build_tool() {
-  local type="$1" work_dir="$2" out="$3" entry="$4"
-  case "$type" in
-    go)
-      (cd "$work_dir" && go build -o "$out" .)
-      ;;
-    c)
-      (cd "$work_dir" && gcc -o "$out" *.c)
-      ;;
-    rust)
-      (cd "$work_dir" && cargo build --release) || return 1
-      cp "$work_dir/target/release/$entry" "$out"
-      ;;
-    python|shell|binary)
-      cp "$work_dir/$entry" "$out" || return 1
-      chmod +x "$out"
-      ;;
-    *)
-      echo "unknown type: $type" >&2
-      return 1
-      ;;
-  esac
-}
-
-clean_junk() {
-  local dir="$1"
-  rm -rf "$dir/target" "$dir/build" "$dir/__pycache__"
-  find "$dir" -maxdepth 2 -name '*.o' -delete 2>/dev/null || true
-  find "$dir" -maxdepth 2 -name '*.tmp' -delete 2>/dev/null || true
-}
-
-# ─────── 1. 预检（alias / 保留字冲突）───────
-
-"$DK_ROOT/main/index.sh" --check-only
-
-# ─────── 2. 确保 modules/ ───────
-
-mkdir -p "$DK_ROOT/modules"
-
-# ─────── 3. 编译循环 ───────
-
-INDEX="$DK_ROOT/modules.json"
-success=0
-skipped=0
-failed=0
-
-for file in "$DK_ROOT"/source-code/*/module.json; do
-  [ -f "$file" ] || continue
-  source_name=$(basename "$(dirname "$file")")
-  ids=$(jq -r 'keys[]' "$file")
-  for id in $ids; do
-    if [ -n "$TARGET_ID" ] && [ "$id" != "$TARGET_ID" ]; then
-      continue
-    fi
-
-    version=$(jq -r --arg id "$id" '.[$id].version' "$file")
-    type=$(jq -r --arg id "$id" '.[$id].type' "$file")
-    entry=$(jq -r --arg id "$id" '.[$id].entry' "$file")
-    subpath=$(jq -r --arg id "$id" '.[$id].subpath // ""' "$file")
-
-    entry_path="$DK_ROOT/modules/$id/$entry"
-
-    # 是否需要编译
-    need_compile=0
-    if [ "${FORCE:-0}" = "1" ]; then
-      need_compile=1
-    elif [ ! -f "$INDEX" ]; then
-      need_compile=1
-    else
-      old_version=$(jq -r --arg id "$id" '.tools[$id].version // ""' "$INDEX" 2>/dev/null || echo "")
-      if [ "$old_version" != "$version" ]; then
-        need_compile=1
-      elif [ ! -f "$entry_path" ]; then
-        need_compile=1
-      fi
-    fi
-
-    if [ "$need_compile" = "0" ]; then
-      skipped=$((skipped + 1))
-      continue
-    fi
-
-    # 计算工作目录
-    work_dir="$DK_ROOT/source-code/$source_name"
-    if [ -n "$subpath" ]; then
-      work_dir="$work_dir/$subpath"
-    fi
-
-    out_dir="$DK_ROOT/modules/$id"
-    mkdir -p "$out_dir"
-    out="$out_dir/$entry"
-
-    echo "building: $id ($type)"
-
-    if build_tool "$type" "$work_dir" "$out" "$entry" && [ -f "$out" ]; then
-      success=$((success + 1))
-      echo "  [ok] $id"
-      clean_junk "$work_dir"
-    else
-      failed=$((failed + 1))
-      echo "  [fail] $id" >&2
-    fi
-  done
-done
-
-# ─────── 4. 汇总 ───────
-
-echo ""
-echo "summary: $success built, $skipped skipped, $failed failed"
-
-# ─────── 5. 重建索引（只要有编译动作就重建）───────
-
-if [ "$success" -gt 0 ]; then
+# ─── 开发者检测 ───
+if [ -f "$DK_ROOT/dev" ]; then
   echo ""
-  "$DK_ROOT/main/index.sh" || true
-fi
-
-# ─────── 6. 退出码 ───────
-
-if [ "$failed" -gt 0 ]; then
+  printf '%s  ⚠  你是开发者！%s\n' "$C_YELLOW$C_BOLD" "$C_RESET"
+  echo ""
+  printf '  %s检测到 dev 文件，已跳过远程更新%s\n' "$C_DIM" "$C_RESET"
+  printf '  %s避免覆盖本地尚未推送的改动%s\n' "$C_DIM" "$C_RESET"
+  echo ""
+  printf '  %s如需更新请自行 git pull，或先移除 dev 文件后再运行 dk update%s\n' \
+    "$C_GRAY" "$C_RESET"
+  echo ""
   exit 1
 fi
-exit 0
+
+# ─── 依赖检查 ───
+if ! command -v git >/dev/null 2>&1; then
+  echo "error: git 未安装" >&2
+  echo "安装：pkg install git" >&2
+  exit 1
+fi
+
+printf '%s拉取最新源码：%s%s%s\n' "$C_CYAN" "$C_RESET" "$REPO_URL" "$C_RESET"
+
+# ─── 克隆到临时目录 ───
+tmp=$(mktemp -d)
+cleanup() { rm -rf "$tmp"; }
+trap cleanup EXIT
+
+if ! git clone --depth 1 --quiet "$REPO_URL" "$tmp"; then
+  echo "error: 拉取失败（网络或仓库地址问题）" >&2
+  exit 1
+fi
+
+# ─── 覆盖工作树 ───
+# git archive 只输出 HEAD 工作树，不含 .git
+# tar 只覆盖同名文件，不删 modules/ 和 modules.json
+printf '%s应用更新到 %s ...%s\n' "$C_DIM" "$DK_ROOT" "$C_RESET"
+
+if ! git -C "$tmp" archive HEAD | tar -x -C "$DK_ROOT"; then
+  echo "error: 更新应用失败" >&2
+  exit 1
+fi
+
+# ─── 赋权 ───
+chmod +x "$DK_ROOT/dk.sh" 2>/dev/null || true
+if [ -d "$DK_ROOT/main" ]; then
+  chmod +x "$DK_ROOT/main"/*.sh 2>/dev/null || true
+fi
+
+printf '%s✔ 更新完成%s\n' "$C_GREEN" "$C_RESET"
+echo ""
+
+# ─── 重建索引 ───
+if command -v jq >/dev/null 2>&1 && [ -x "$DK_ROOT/main/index.sh" ]; then
+  printf '%s重建索引 ...%s\n' "$C_DIM" "$C_RESET"
+  if "$DK_ROOT/main/index.sh"; then
+    echo ""
+  else
+    echo "warning: 索引重建失败，稍后手动运行 'dk index'" >&2
+  fi
+fi
+
+# ─── 提示后续 ───
+printf '下一步：运行 %sdk build%s 编译版本变动的工具\n' "$C_CYAN" "$C_RESET"
