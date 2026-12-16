@@ -1,1 +1,123 @@
-
+{
+  "generated_at": "2026-12-17T01:09:58+08:00",
+  "tools": {
+    "binde": {
+      "path": "modules/binde/binde",
+      "version": "0.1.0",
+      "type": "go",
+      "description": "binde 二进制解包工具（解析 binwalk 输出按偏移切割提取）",
+      "aliases": [
+        "binde解包",
+        "解包"
+      ],
+      "source": "binde二进制解包"
+    },
+    "gitfast": {
+      "path": "modules/gitfast/gf",
+      "version": "0.1.0",
+      "type": "shell",
+      "description": "自动用最快镜像进行git clone",
+      "aliases": [
+        "gf"
+      ],
+      "source": "github加速"
+    },
+    "infile": {
+      "path": "modules/infile/infile",
+      "version": "1.1.0",
+      "type": "c",
+      "description": "文件注入工具（把数据写入/合并到目标文件指定偏移）",
+      "aliases": [
+        "file-inject",
+        "文件注入"
+      ],
+      "source": "infile文件注入"
+    },
+    "krkr-pimg": {
+      "path": "modules/krkr-pimg/pimg",
+      "version": "2.0.0",
+      "type": "rust",
+      "description": "krkr PSB 图像/CG 提取与合并",
+      "aliases": [
+        "krkr-CG"
+      ],
+      "source": "krkr-extract-termux"
+    },
+    "krkr-tjs": {
+      "path": "modules/krkr-tjs/tjs2dec",
+      "version": "0.5.0",
+      "type": "rust",
+      "description": "krkr2/krkrz tjs2 字节码反编译",
+      "aliases": [
+        "tjs2"
+      ],
+      "source": "krkr-extract-termux"
+    },
+    "krkr-voice": {
+      "path": "modules/krkr-voice/krkr-voice",
+      "version": "0.1.0",
+      "type": "rust",
+      "description": "krkr 语音提取/合成",
+      "aliases": [
+        "talk-to-voice"
+      ],
+      "source": "krkr-extract-termux"
+    },
+    "ons": {
+      "path": "modules/ons/ons",
+      "version": "1.0.0",
+      "type": "go",
+      "description": "ONScripter 归档解包/封包（XOR 0x84，图像/音频提取）",
+      "aliases": [
+        "ons解包"
+      ],
+      "source": "ons解包go"
+    },
+    "spark-mcp": {
+      "path": "modules/spark-mcp/spark-mcp",
+      "version": "0.1.0",
+      "type": "go",
+      "description": "讯飞星火 AI 对话 CLI（支持 MCP 文件系统工具）",
+      "aliases": [
+        "spark",
+        "星火"
+      ],
+      "source": "spark-mcp"
+    },
+    "nimail": {
+      "path": "modules/nimail/mail.sh",
+      "version": "0.1.0",
+      "type": "shell",
+      "description": "NiMail.cn 十分钟临时邮箱 CLI（自动提取验证码）",
+      "aliases": [
+        "tempmail",
+        "临时邮箱"
+      ],
+      "source": "临时邮箱"
+    }
+  },
+  "alias_index": {
+    "binde": "binde",
+    "binde解包": "binde",
+    "解包": "binde",
+    "gitfast": "gitfast",
+    "gf": "gitfast",
+    "infile": "infile",
+    "file-inject": "infile",
+    "文件注入": "infile",
+    "krkr-pimg": "krkr-pimg",
+    "krkr-CG": "krkr-pimg",
+    "krkr-tjs": "krkr-tjs",
+    "tjs2": "krkr-tjs",
+    "krkr-voice": "krkr-voice",
+    "talk-to-voice": "krkr-voice",
+    "ons": "ons",
+    "ons解包": "ons",
+    "spark-mcp": "spark-mcp",
+    "spark": "spark-mcp",
+    "星火": "spark-mcp",
+    "nimail": "nimail",
+    "tempmail": "nimail",
+    "临时邮箱": "nimail"
+  }
+}
