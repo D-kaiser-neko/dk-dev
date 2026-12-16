@@ -1,4 +1,4 @@
-# 运行时产物目录和索引
+# 运行时产物目录和索引，由 dk index / dk build 生成
 /modules/
 /modules.json
 
@@ -17,5 +17,5 @@ target/
 *.swo
 *~
 
-#开发者标记
+# 开发者标记
 /dev
