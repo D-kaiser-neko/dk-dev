@@ -6,7 +6,9 @@ DK_ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 export DK_ROOT
 
 if [ $# -eq 0 ]; then
-  exec "$DK_ROOT/main/logo.sh"
+  target="$DK_ROOT/main/logo.sh"
+  [ -x "$target" ] || chmod +x "$target" 2>/dev/null || true
+  exec "$target"
 fi
 
 cmd="$1"
@@ -14,8 +16,12 @@ shift
 
 # 内建子命令优先
 if [ -f "$DK_ROOT/main/$cmd.sh" ]; then
-  exec "$DK_ROOT/main/$cmd.sh" "$@"
+  target="$DK_ROOT/main/$cmd.sh"
+  [ -x "$target" ] || chmod +x "$target" 2>/dev/null || true
+  exec "$target" "$@"
 fi
 
 # 用户模块 fallback
-exec "$DK_ROOT/main/run.sh" "$cmd" "$@"
+target="$DK_ROOT/main/run.sh"
+[ -x "$target" ] || chmod +x "$target" 2>/dev/null || true
+exec "$target" "$cmd" "$@"
