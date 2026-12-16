@@ -1,12 +1,10 @@
 {
-  "schema_version": 1,
-  "id": "binde",
-  "aliases": ["binde解包", "解包"],
-  "version": "0.1.0",
-  "type": "go",
-  "entry": "binde",
-  "description": "binde 二进制解包工具",
-  "passthrough": true,
-  "generated_at": "2026-12-16T12:00:00+08:00",
-  "source_version": "0.1.0"
+  "ons": {
+    "version": "1.0.0",
+    "type": "go",
+    "entry": "ons",
+    "aliases": ["ons解包"],
+    "description": "ONScripter 归档解包/封包（XOR 0x84，图像/音频提取）",
+    "passthrough": true
+  }
 }

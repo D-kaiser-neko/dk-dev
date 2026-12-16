@@ -1,12 +1,10 @@
 {
-  "schema_version": 1,
-  "id": "binde",
-  "aliases": ["binde解包", "解包"],
-  "version": "0.1.0",
-  "type": "go",
-  "entry": "binde",
-  "description": "binde 二进制解包工具",
-  "passthrough": true,
-  "generated_at": "2026-12-16T12:00:00+08:00",
-  "source_version": "0.1.0"
+  "binde": {
+    "version": "0.1.0",
+    "type": "go",
+    "entry": "binde",
+    "aliases": ["binde解包", "解包"],
+    "description": "binde 二进制解包工具（解析 binwalk 输出按偏移切割提取）",
+    "passthrough": true
+  }
 }

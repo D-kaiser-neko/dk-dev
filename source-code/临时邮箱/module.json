@@ -1,12 +1,10 @@
 {
-  "schema_version": 1,
-  "id": "binde",
-  "aliases": ["binde解包", "解包"],
-  "version": "0.1.0",
-  "type": "go",
-  "entry": "binde",
-  "description": "binde 二进制解包工具",
-  "passthrough": true,
-  "generated_at": "2026-12-16T12:00:00+08:00",
-  "source_version": "0.1.0"
+  "nimail": {
+    "version": "0.1.0",
+    "type": "shell",
+    "entry": "mail.sh",
+    "aliases": ["tempmail", "临时邮箱"],
+    "description": "NiMail.cn 十分钟临时邮箱 CLI（自动提取验证码）",
+    "passthrough": true
+  }
 }
