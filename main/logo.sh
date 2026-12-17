@@ -2,19 +2,13 @@
 #usage: dk logo
 #desc: 显示本帮助信息
 #order: 999
-#version: 0.1.0
+#version: 0.1.1
 set -euo pipefail
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
 source "$DK_ROOT/main/_common.sh"
 
-# 提取头部字段
-extract_meta() {
-  local file="$1" key="$2"
-  sed -n "s/^#${key}:[[:space:]]*//p" "$file" | tr -d '\r' | head -n 1
-}
-
-# ─── ASCII logo：figlet -f slant ───
+# ─── ASCII logo ───
 render_logo() {
   if command -v figlet >/dev/null 2>&1; then
     local line n=0
@@ -35,7 +29,8 @@ render_logo() {
 
 render_logo
 
-VERSION=$(extract_meta "$DK_ROOT/main/logo.sh" version)
+# ─── 版本 ───
+VERSION=$(awk 'FNR<=15 && /^#version:/ { v=substr($0,10); sub(/^[ \t]+/,"",v); sub(/\r$/,"",v); print v; exit }' "$DK_ROOT/main/logo.sh")
 [ -z "$VERSION" ] && VERSION="unknown"
 
 echo ""
@@ -48,36 +43,55 @@ echo ""
 # ─── 动态用法 ───
 printf '  %s用法：%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
 
-entries=$(mktemp)
-trap 'rm -f "$entries"' EXIT
+# 一次 awk 扫所有 main/*.sh,输出: order<TAB>usage<TAB>desc(已按 order 排序)
+mapfile -t LINES < <(
+  awk '
+    BEGIN { cur=""; cur_usage=""; cur_desc=""; cur_order=999; skip=0; cur_name="" }
 
+    FNR == 1 {
+      if (cur != "" && !skip && cur_desc != "") {
+        u = (cur_usage == "" ? "dk " cur_name : cur_usage)
+        print cur_order "\t" u "\t" cur_desc
+      }
+      cur = FILENAME
+      cur_name = FILENAME
+      sub(/^.*\//, "", cur_name)
+      sub(/\.sh$/, "", cur_name)
+      skip = (cur_name ~ /^_/)
+      cur_usage = ""; cur_desc = ""; cur_order = 999
+    }
+
+    FNR > 15 { next }
+    /^#usage:/ { cur_usage = substr($0, 8); sub(/^[ \t]+/, "", cur_usage); sub(/\r$/, "", cur_usage) }
+    /^#desc:/  { cur_desc  = substr($0, 7); sub(/^[ \t]+/, "", cur_desc);  sub(/\r$/, "", cur_desc) }
+    /^#order:/ { cur_order = substr($0, 8) + 0 }
+
+    END {
+      if (cur != "" && !skip && cur_desc != "") {
+        u = (cur_usage == "" ? "dk " cur_name : cur_usage)
+        print cur_order "\t" u "\t" cur_desc
+      }
+    }
+  ' "$DK_ROOT"/main/*.sh | sort -n -k1,1
+)
+
+# 计算最大 usage 宽度（usage 全是 ASCII，${#} 即显示宽度）
 max_w=20
-for f in "$DK_ROOT"/main/*.sh; do
-  [ -f "$f" ] || continue
-  name=$(basename "$f" .sh)
-  case "$name" in
-    _*) continue ;;
-  esac
-
-  usage=$(extract_meta "$f" usage)
-  desc=$(extract_meta "$f" desc)
-  order=$(extract_meta "$f" order)
-
-  [ -z "$desc" ] && continue
-  [ -z "$usage" ] && usage="dk $name"
-  [ -z "$order" ] && order=999
-
-  w=$(dwidth "$usage")
+for line in "${LINES[@]}"; do
+  rest="${line#*$'\t'}"
+  usage="${rest%%$'\t'*}"
+  w=${#usage}
   [ "$w" -gt "$max_w" ] && max_w=$w
-
-  printf '%s\t%s\t%s\n' "$order" "$usage" "$desc" >> "$entries"
 done
-
 max_w=$((max_w + 2))
 
-sort -n -k1,1 "$entries" | while IFS=$'\t' read -r order usage desc; do
-  printf '  %s%s%s %s%s%s\n' \
-    "$C_BOLD" "$(pad "$usage" "$max_w")" "$C_RESET" \
+# 输出（printf 的 %-*s 直接按宽度左对齐，零 fork）
+for line in "${LINES[@]}"; do
+  rest="${line#*$'\t'}"
+  usage="${rest%%$'\t'*}"
+  desc="${rest#*$'\t'}"
+  printf '  %s%-*s%s %s%s%s\n' \
+    "$C_BOLD" "$max_w" "$usage" "$C_RESET" \
     "$C_DIM" "$desc" "$C_RESET"
 done
 

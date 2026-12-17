@@ -43,7 +43,12 @@ dwidth() {
 
 # 按显示宽度右侧补空格
 pad() {
-  local s="$1" target="$2" cur pad_n
+  local s="$1" target="$2"
+  if [[ "$s" =~ ^[!-~]+$ ]]; then
+    printf '%-*s' "$target" "$s"
+    return
+  fi
+  local cur pad_n
   cur=$(dwidth "$s")
   pad_n=$((target - cur))
   [ $pad_n -lt 0 ] && pad_n=0
