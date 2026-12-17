@@ -1,108 +1,193 @@
-# D-Kaiser Dev (dk) — 项目架构与开发规范
+# D-Kaiser Dev (`dk`)
 
-> 本文件面向 AI 助手。阅读后你应能：
-> 1. 理解项目分层与命令分发模型
-> 2. 正确读写 `source-code/<source>/module.json`
-> 3. 理解 `modules.json` 的生成契约与消费方式
-> 4. 新增用户模块 / 内建子命令 / alias 时不踩隔离原则与冲突校验
+Termux 环境下的模块化工具调度器。纯 Shell 实现，零编译，把几十个零散脚本/二进制工具统一到一条 `dk` 命令下。
 
-## 一、项目定位
+- 仓库：<https://github.com/D-kaiser-neko/dk-dev>
+- 文档：`docs/AI初始化提示.md`
 
-`dk` 是 Termux 环境下的**模块调度器**，用 Shell（bash）实现。自身不做业务逻辑，只做四件事：
+```bash
+dk list                       # 查看已注册工具与状态
+dk binde -i archive.bin       # 按 id 调用
+dk 解包 archive.bin           # 按别名调用（参数原样透传）
+dk info krkr-pimg             # 查看单个工具详情
+dk status                     # 检查依赖 / 索引 / 产物 / 仓库健康状态
+```
 
-- **分发**：把 `dk <cmd>` 分发给 `main/<cmd>.sh`（内建）或 `main/run.sh`（用户模块）
-- **调度**：`run.sh` 查索引得到可执行路径，`exec` 执行
-- **构建**：`main/update.sh` 按 `type` 编译 `source-code/` 到 `modules/`
-- **索引**：`main/index.sh` 扫描 `source-code/*/module.json`，生成 `modules.json`
+---
 
-`dk.sh` 是伪二进制入口，通过 `symlink` 到 `$PREFIX/bin/dk` 或 `alias` 全局调用。整个项目**零编译**，`git clone` 后即可使用。
+## 特性
 
-用户调用形如：`dk <name> [args...]`，`<name>` 是工具 id 或 alias，`args` 原样透传给工具。`dk` 不 `chdir`，工作目录保持用户当前 `$PWD`。
+- **零编译**：纯 Bash 实现，`git clone` 即用
+- **统一调度**：`dk <name> [args...]`，不 `chdir`，参数原样透传
+- **单工具 / 工具集统一**：一个源码目录可以产出 1 个或多个独立工具
+- **别名系统**：`dk binde` / `dk binde解包` / `dk 解包` 指向同一工具
+- **动态索引**：`dk index` 扫描 `source-code/*/module.json`，生成 `modules.json`
+- **冲突早发现**：alias 与内置保留字冲突在编译前报错中断
+- **增量编译**：`dk build` 只编译版本变动或产物缺失的工具，`-f` 强制重编
+- **镜像更新**：`dk update [1|2|3|4]` 支持 gh-proxy 多线路拉取，失败自动回退原始地址
+- **模块隔离**：每个工具独立产物、独立构建目录，互不干扰
 
-## 二、目录结构
+---
+
+## 快速开始
+
+### 依赖
+
+```bash
+pkg install jq git
+pkg install figlet        # 可选，用于 dk logo 字符画
+```
+
+构建工具按需安装：
+
+- Go 模块：`pkg install golang`
+- C 模块：`pkg install clang`（提供 `gcc`）
+- Rust 模块：`pkg install rust`
+- Python 模块：`pkg install python`
+
+> 运行 `dk status` 会扫描 `source-code/` 里实际出现的 `type`，告诉你缺哪些构建工具。
+
+### 安装
+
+```bash
+git clone https://github.com/D-kaiser-neko/dk-dev.git ~/dk-dev
+cd ~/dk-dev
+
+# 全局调用（二选一）
+ln -s ~/dk-dev/dk.sh $PREFIX/bin/dk
+# 或
+alias dk=~/dk-dev/dk.sh
+
+# 首次构建并生成索引
+dk build
+dk list
+```
+
+`dk.sh` 会在执行脚本前按需 `chmod +x`，无需手动赋权。
+
+---
+
+## 命令
+
+| 命令 | 说明 |
+|---|---|
+| `dk <工具> [参数...]` | 调用工具（支持 id 或别名，参数原样透传） |
+| `dk list` | 列出所有已注册工具及编译状态 |
+| `dk info <id>` | 查看单个工具的详细信息 |
+| `dk status` | 检查依赖、索引一致性、冲突、仓库与磁盘状态 |
+| `dk index` | 重建 `modules.json`（含别名与保留字冲突检查） |
+| `dk which <name>` | 解析工具名到可执行文件完整路径 |
+| `dk update [1\|2\|3\|4]` | 从 GitHub 拉取最新源码并赋权（可选镜像线路） |
+| `dk build [-f] [id...]` | 增量编译版本变动/产物缺失的工具，`-f` 强制重编 |
+| `dk clean [id]` | 清理编译产物（省略 id 则清空整个 `modules/`） |
+| `dk logo` | 显示帮助信息（无参数时默认行为） |
+
+### `dk update` 线路
+
+```bash
+dk update        # 默认线路 1: https://gh-proxy.org/
+dk update 2      # 线路 2: https://v4.gh-proxy.org/（IPv4 优选，推荐）
+dk update 3      # 线路 3: https://v6.gh-proxy.org/（IPv6 镜像）
+dk update 4      # 线路 4: https://cdn.gh-proxy.org/（CDN 节点）
+```
+
+镜像失败会自动回退到 `https://github.com/D-kaiser-neko/dk-dev.git` 重试。更新使用 `git archive | tar` 覆盖工作树，保留 `modules/`、`modules.json`、`.git/`，完成后自动重建索引。
+
+### `dk list` 状态
+
+| 状态 | 含义 |
+|---|---|
+| `ready` | 产物存在，可直接调用 |
+| `needs_build` | 已注册但 `modules/<id>/<entry>` 缺失，运行 `dk build` 修复 |
+
+### `dk status` 退出码
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 全部正常 |
+| `1` | 存在 warn（如版本漂移、工作区未提交） |
+| `2` | 存在 error（如缺少 `jq`、索引损坏、别名冲突） |
+
+适合脚本串联：`dk status || dk build`。
+
+---
+
+## 目录结构
 
 ```
 dk-dev/
-├── LICENSE
-├── README.md
-├── dk.sh                       # 入口：shebang + exec，极薄分发器
-├── .gitignore                  # 忽略 /modules/ 和 /modules.json
+├── dk.sh                       # 入口分发器（极薄，只做 exec）
+├── dev                         # 可选开发者标记（.gitignore），存在时 dk update 跳过
 ├── docs/
-│   ├── AI初始化提示.md          # 本文件
-│   ├── module.json             # 单工具 module.json 模板
-│   ├── module-toolset.json     # 工具集 module.json 模板
-│   └── modules.json            # 生成索引模板（参考结构）
-├── main/                       # 内建子命令，文件名即命令名
-│   ├── build.sh                # dk build [id]
-│   ├── clean.sh                # dk clean [id]
-│   ├── index.sh                # dk index [--check-only]
-│   ├── list.sh                 # dk list
-│   ├── logo.sh                 # dk logo / 无参数时
-│   ├── run.sh                  # 用户模块执行器（fallback）
-│   └── update.sh               # dk update [id]
-├── source-code/                # 【git】模块源码
+│   ├── AI初始化提示.md          # 完整架构与开发规范
+│   ├── module.json             # 单工具模板
+│   ├── module-toolset.json     # 子目录工具集模板
+│   └── module-shell-toolset.json
+├── main/                       # 内置子命令（文件名 = 命令名 = 保留字）
+│   ├── _common.sh              # 内部库：颜色/宽字符对齐/截断（_ 开头不参与分发）
+│   ├── build.sh                # order 40
+│   ├── clean.sh                # order 50
+│   ├── index.sh                # order 20
+│   ├── info.sh                 # order 12
+│   ├── list.sh                 # order 10
+│   ├── logo.sh                 # order 999
+│   ├── run.sh                  # order 0
+│   ├── status.sh               # order 15
+│   ├── update.sh               # order 30
+│   └── which.sh                # order 25
+├── source-code/                # 【git】模块源码与手写 module.json
 │   └── <source>/
-│       ├── module.json         # 【手写，git】顶层即工具 map
-│       └── ...                 # 源码与构建文件
-├── modules/                    # 【.gitignore】运行时产物，扁平结构
+│       ├── module.json
+│       └── ...
+├── modules/                    # 【.gitignore】运行时产物（扁平目录）
 │   └── <id>/
-│       └── <entry>             # 只有可执行文件，无 module.json
-└── modules.json                # 【生成，.gitignore】运行时索引
+│       └── <entry>
+└── modules.json                # 【.gitignore】运行时索引（由 dk index 生成）
 ```
 
-## 三、命令解析模型
+### 三层数据模型
 
-### 3.1 分发规则（`dk.sh`）
+| 层 | 文件 | 手写 | 进 git | 说明 |
+|---|---|---|---|---|
+| 1 源码声明 | `source-code/<source>/module.json` | ✅ | ✅ | 定义工具 id、版本、类型、入口、别名 |
+| 2 运行时索引 | `modules.json` | ❌ | ❌ | `dk index` 生成，`dk` 运行时 O(1) 查表 |
+| 3 运行时产物 | `modules/<id>/<entry>` | ❌ | ❌ | 编译/复制得到的可执行文件 |
 
-```
-dk <cmd> [args...]
-  │
-  ├─ main/<cmd>.sh 存在 → exec main/<cmd>.sh [args...]    （内建优先）
-  │
-  ├─ 否则 → exec main/run.sh <cmd> [args...]               （用户模块 fallback）
-  │
-  └─ 两者都失败 → 报错，退出 1
-```
+**手写只有层 1。** `modules/` 与 `modules.json` 均被 `.gitignore` 忽略。
 
-`dk.sh` 必须极薄——只做 `main/<cmd>.sh` 是否存在判断 + `exec`，不含任何业务逻辑。`DK_ROOT` 通过 `readlink -f "$0"` 解析，保证通过 symlink 调用时也能定位真实目录。
+---
 
-### 3.2 内建子命令
+## 模块编写指南
 
-`main/*.sh` 去掉 `.sh` 后缀的文件名集合 = 内建子命令集合 = **保留字集合**。**运行时动态扫描得到，不硬编码**。
+这是项目的核心约定。所有工具通过 `source-code/<source>/module.json` 声明。
 
-当前保留字：`build` / `clean` / `index` / `list` / `logo` / `run` / `update`。
+### 1. `module.json` 的基本规则
 
-新增内建子命令 = 加一个 `main/<name>.sh` + `chmod +x`，无需改 `dk.sh`，无需注册。
+- 路径固定为 `source-code/<source>/module.json`，一个 source 目录只有一份
+- **顶层直接是工具 map**：`{ "<id>": { ... }, "<id2>": { ... } }`
+- **不要**包一层 `tools` 字段
+- **不要**加 `schema_version`（`modules.json` 的结构才是稳定契约，`module.json` 内部格式可自由演进）
+- 顶层 key 即工具 `id`：ASCII 短名（小写字母/数字/`-`/`_`/`.`），全局唯一，不能撞保留字
 
-### 3.3 用户模块
+### 2. 字段说明
 
-用户模块由 `source-code/<source>/module.json` 声明，每个顶层 key 是一个工具。`dk <id>` / `dk <alias>` 通过 `modules.json` 的 `alias_index` 查表定位。
+每个工具定义对象：
 
-**保留字冲突规则**：任何工具的 `id` 或 `aliases` 不能占用保留字。`dk index` 与 `dk update` 校验时发现冲突，**中断并报错**，输出冲突双方。
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| `version` | ✅ | string | semver，改动时递增；`dk build` 据此判断是否重编 |
+| `type` | ✅ | string | `go` / `c` / `rust` / `python` / `shell` / `binary` |
+| `entry` | ✅ | string | `modules/<id>/` 下的产物名；Go/Rust 时同时是编译产物名 |
+| `subpath` | ❌ | string | 工具集内子目录（相对 source 根）；省略时默认 source 根 |
+| `aliases` | ❌ | string[] | 别名，全局唯一（不能撞其他 id / alias / 保留字） |
+| `description` | ❌ | string | 一句话描述，`dk list` / `dk info` 展示 |
+| `passthrough` | ❌ | bool | 默认 `true`，保留字段 |
 
-## 四、`source-code/<source>/module.json` 规范
+### 3. 三种常见形态
 
-**手写，git tracked，跟源码同 commit。顶层直接是工具 map**，单工具就是只有 1 个 key，工具集就是多个 key，不再包一层 `tools` 字段。
+#### 场景 A：单工具
 
-### 4.1 字段
-
-**顶层 key**：工具 `id`，ASCII 短名，全局唯一，不能撞保留字。
-
-每个 value 是一个工具定义对象：
-
-| 字段 | 必填 | 说明 |
-|---|---|---|
-| `version` | ✅ | semver，`dk update` 对比依据 |
-| `type` | ✅ | `go` / `c` / `rust` / `python` / `shell` / `binary` |
-| `entry` | ✅ | `modules/<id>/` 下的产物文件名；Go/Rust 编译时同时是目标二进制名 |
-| `subpath` | ❌ | 工具集内子目录（相对 source 根）；省略时默认 source 根 |
-| `aliases` | ❌ | 别名数组，全局唯一（不能撞其他 id、alias、保留字） |
-| `description` | ❌ | 一句话描述，`dk list` 展示 |
-| `passthrough` | ❌ | 默认 `true`，保留字段 |
-
-**不加 `schema_version`**——`modules.json` 的结构才是稳定契约，`module.json` 内部格式随 `index.sh` 演进自由调整。
-
-### 4.2 示例：单工具
+一个 source 目录对应一个工具（顶层只有 1 个 key）。
 
 `source-code/binde二进制解包/module.json`：
 
@@ -113,35 +198,44 @@ dk <cmd> [args...]
     "type": "go",
     "entry": "binde",
     "aliases": ["binde解包", "解包"],
-    "description": "binde 二进制解包工具",
+    "description": "binde 二进制解包工具（按偏移切割提取）",
     "passthrough": true
   }
 }
 ```
 
-### 4.3 示例：工具集（多子项目）
+目录：
+
+```
+source-code/binde二进制解包/
+├── module.json
+├── go.mod
+└── main.go
+```
+
+#### 场景 B：子目录工具集（多子项目）
+
+一个 source 目录下多个独立构建项目，用 `subpath` 指向各自子目录。
 
 `source-code/krkr-extract-termux/module.json`：
 
 ```json
 {
   "krkr-pimg": {
-    "version": "0.1.0",
+    "version": "2.0.0",
     "type": "rust",
     "entry": "krkr-pimg",
     "subpath": "krkr_pimg_CG_merge",
     "aliases": ["krkr-CG"],
-    "description": "krkr CG 合并",
-    "passthrough": true
+    "description": "krkr PSB 图像/CG 提取与合并"
   },
   "krkr-tjs": {
-    "version": "0.1.0",
+    "version": "0.5.0",
     "type": "rust",
     "entry": "krkr-tjs",
     "subpath": "tjs2Decompiler",
     "aliases": ["tjs2"],
-    "description": "tjs2 反编译",
-    "passthrough": true
+    "description": "krkr2/krkrz tjs2 字节码反编译"
   },
   "krkr-voice": {
     "version": "0.1.0",
@@ -149,13 +243,32 @@ dk <cmd> [args...]
     "entry": "krkr-voice",
     "subpath": "talk_to_voice",
     "aliases": ["talk-to-voice"],
-    "description": "语音合成",
-    "passthrough": true
+    "description": "krkr 语音提取/合成"
   }
 }
 ```
 
-### 4.4 示例：同目录多脚本（shell 工具集）
+目录：
+
+```
+source-code/krkr-extract-termux/
+├── module.json
+├── krkr_pimg_CG_merge/     # subpath
+│   ├── Cargo.toml
+│   └── ...
+├── tjs2Decompiler/         # subpath
+│   ├── Cargo.toml
+│   └── ...
+└── talk_to_voice/          # subpath
+    ├── Cargo.toml
+    └── ...
+```
+
+> Rust 模块的 `entry` 必须与 `Cargo.toml` 中的 `[[bin]] name` 或 `[package] name` 一致，`dk build` 会复制 `target/release/<entry>`。
+
+#### 场景 C：同目录多脚本（Shell / Python 工具集）
+
+脚本都在 source 根目录，**省略 `subpath`**。
 
 `source-code/菜单/AI类/module.json`：
 
@@ -172,296 +285,153 @@ dk <cmd> [args...]
     "type": "shell",
     "entry": "ai.sh",
     "description": "AI 辅助工具"
-  }
-}
-```
-
-省略 `subpath`（脚本同目录），`entry` 为脚本文件名。
-
-## 五、`modules.json` 规范（生成，稳定契约）
-
-**由 `dk index` 生成，不手写，`.gitignore` 忽略**。这是 `dk` 运行时与 `dk list` / `dk gui` 的**唯一读取对象**。
-
-### 5.1 结构
-
-```json
-{
-  "generated_at": "2026-12-16T12:00:00+08:00",
-  "tools": {
-    "binde": {
-      "path": "modules/binde/binde",
-      "version": "0.1.0",
-      "type": "go",
-      "description": "binde 二进制解包工具",
-      "aliases": ["binde解包", "解包"],
-      "source": "binde二进制解包"
-    },
-    "krkr-pimg": {
-      "path": "modules/krkr-pimg/krkr-pimg",
-      "version": "0.1.0",
-      "type": "rust",
-      "description": "krkr CG 合并",
-      "aliases": ["krkr-CG"],
-      "source": "krkr-extract-termux"
-    }
   },
-  "alias_index": {
-    "binde": "binde",
-    "binde解包": "binde",
-    "解包": "binde",
-    "krkr-pimg": "krkr-pimg",
-    "krkr-CG": "krkr-pimg"
+  "rename": {
+    "version": "0.1.0",
+    "type": "python",
+    "entry": "rename.py",
+    "description": "批量重命名"
   }
 }
 ```
 
-### 5.2 字段
-
-| 字段 | 说明 |
-|---|---|
-| `generated_at` | ISO 8601，生成时间 |
-| `tools.<id>.path` | 相对 `dk` 根目录的可执行路径，`dk` 运行时拼 `$DK_ROOT/<path>` |
-| `tools.<id>.version` / `type` / `description` / `aliases` | 从 `module.json` 原样投影 |
-| `tools.<id>.source` | 来源 source 目录名，`dk list` 分组展示用 |
-| `alias_index` | 摊平表：用户可输入的任何名字（id 或 alias）→ canonical id。`dk` 运行时**只查这张表**，O(1) |
-
-**关键约定**：
-- `alias_index` 中 `id → id` 也占一条（`"binde": "binde"`），这样运行时不需要"先查 id 再查 alias"两步
-- `tools.<id>.path` 由 `modules/<id>/<entry>` 拼出
-- `modules/<id>/` 下**只有可执行产物，没有 `module.json`**（此前设计中的运行时投影文件已删除）
-
-### 5.3 稳定契约原则
-
-`module.json` 的内部格式可以随 `index.sh` 的演进自由改动——只要 `index.sh` 产出**相同的 `modules.json` 结构**，`dk <id>`、`dk list`、`dk gui` 不受影响。**兼容性收敛到 `index.sh` 一个点上**。
-
-## 六、`dk index`（`main/index.sh`）
+目录：
 
 ```
-dk index [--check-only]
-  │
-  ├─ 1. 扫 source-code/*/module.json，展开顶层工具 map
-  │      （跳过 docs/ 下的模板；只处理 source-code/ 下）
-  │
-  ├─ 2. 校验：
-  │      a. id 全局唯一（跨所有 source 目录）
-  │      b. aliases 全局唯一（含不能撞其他 id）
-  │      c. id + aliases 不能撞 main/*.sh 保留字
-  │      任一失败 → 报错输出冲突双方 → 退出 1，不写索引
-  │
-  ├─ 3. --check-only 时到此为止（供 update.sh 预检用）
-  │
-  └─ 4. 写 modules.json（写临时文件 → 原子 rename）
-         - generated_at = 当前 ISO 8601 时间
-         - tools.<id>.path = modules/<id>/<entry>
-         - alias_index 摊平 id + aliases
+source-code/菜单/AI类/
+├── module.json
+├── qwen2.5.sh
+├── ai.sh
+└── rename.py
 ```
 
-**冲突报错格式**：
+### 4. 各 `type` 的构建规则
+
+`<work_dir>` = `source-code/<source>`（有 `subpath` 时为 `source-code/<source>/<subpath>`）。
+
+| type | 构建 / 处理 | 产物位置 |
+|---|---|---|
+| `go` | `cd <work_dir> && go build -o <out> .` | `modules/<id>/<entry>` |
+| `c` | `cd <work_dir> && gcc -o <out> *.c` | `modules/<id>/<entry>` |
+| `rust` | `cargo build --release`，复制 `target/release/<entry>` | `modules/<id>/<entry>` |
+| `python` | 复制 `<work_dir>/<entry>` | `modules/<id>/<entry>` |
+| `shell` | 复制 `<work_dir>/<entry>` + `chmod +x` | `modules/<id>/<entry>` |
+| `binary` | 复制 `<work_dir>/<entry>` + `chmod +x` | `modules/<id>/<entry>` |
+
+构建完成后自动清理：`target/`、`build/`、`__pycache__/`、`*.o`、`*.tmp`。
+
+### 5. 别名、保留字与冲突
+
+内置子命令来自 `main/*.sh` 的文件名（去掉 `.sh`），当前保留字：
 
 ```
-error: reserved name conflict
-
-  name: "list"
-  reserved by: main/list.sh (builtin subcommand)
-  claimed by: <module-id> (id or alias)
-
-fix: rename in source-code/<source>/module.json, then run dk index again.
-aborted: modules.json unchanged.
+build  clean  index  info  list  logo  run  status  update  which
 ```
 
-```
-error: alias conflict
+- 工具的 `id` 与 `aliases` **全局唯一**
+- 不能占用保留字
+- `aliases` 不能撞其他工具的 `id`
+- 冲突时 `dk index` / `dk build` 预检会报错中断，并指出冲突双方
 
-  name: "解包"
-  claimed by: binde   (source: binde二进制解包)
-  claimed by: ons     (source: ons解包go)
+### 6. 新增工具的完整流程
 
-fix: rename one of the conflicting names, then run dk index again.
-aborted: modules.json unchanged.
-```
+```bash
+# 1. 放源码与 module.json
+mkdir -p source-code/mytool
+# 写入源码 + source-code/mytool/module.json
 
-**手动重建语义**：`dk <id>` 运行时**不触发** `dk index`。用户改了 `module.json` 后必须手动跑 `dk index` 或 `dk update`。索引不存在时 `dk <id>` 报 "no index, run `dk index`"。
+# 2. 冲突预检（不编译）
+dk index --check-only
 
-## 七、`dk update`（`main/update.sh`）
+# 3. 构建并重建索引
+dk build mytool
 
-```
-dk update [id]
-  │
-  ├─ 1. 调 index.sh --check-only 做 alias/保留字预检
-  │      失败 → 退出，不编译任何东西
-  │
-  ├─ 2. 确保 modules/ 存在
-  │
-  ├─ 3. 遍历 source-code/*/module.json 的每个工具（或只处理指定 <id>）
-  │     ├─ 读 modules.json 中该 id 的 version（索引不存在则视为需要编译）
-  │     ├─ 一致 → 跳过
-  │     ├─ 按 type 编译 → modules/<id>/<entry>（见第八节）
-  │     ├─ 校验 entry 存在，否则记失败继续下一个
-  │     └─ 清理构建垃圾
-  │
-  ├─ 4. 输出汇总：成功 / 跳过 / 失败
-  │
-  └─ 5. 有成功编译的 → 调 index.sh 重建索引
-        全部跳过或全失败 → 不重建（索引保持旧值）
-```
-
-**失败隔离**：单模块失败不中断整体流程，记录失败继续下一个。失败模块的索引不更新，`dk list` 显示 `needs_build` / `broken`。
-
-**预检的意义**：编译很贵，alias 冲突要在编译前就发现，避免"编译 20 个模块后在第 21 个才发现冲突"的浪费。`index.sh --check-only` 就是预检入口，复用 `dk index` 的校验逻辑，不重复实现。
-
-## 八、编译规则
-
-`dk update` 按 `type` 分派。`<source_dir>` = `$DK_ROOT/source-code/<source>`，`<work_dir>` = `<source_dir>` 或 `<source_dir>/<subpath>`（有 `subpath` 时）。
-
-| type | 动作 |
-|---|---|
-| `go` | `cd <work_dir> && go build -o $DK_ROOT/modules/<id>/<entry> .` |
-| `c` | `cd <work_dir> && gcc -o $DK_ROOT/modules/<id>/<entry> *.c` |
-| `rust` | `cd <work_dir> && cargo build --release && cp target/release/<entry> $DK_ROOT/modules/<id>/<entry>` |
-| `python` | `cp <work_dir>/<entry> $DK_ROOT/modules/<id>/<entry>` |
-| `shell` | `cp <work_dir>/<entry> $DK_ROOT/modules/<id>/<entry> && chmod +x` |
-| `binary` | `cp <work_dir>/<entry> $DK_ROOT/modules/<id>/<entry> && chmod +x` |
-
-**Rust 产物名用 `entry`**：Cargo.toml 的 `[[bin]] name` 或 `[package] name` 与 `entry` 对齐（由模块作者在开发时取好）。编译后 `target/release/<entry>` 就是产物。
-
-**多 crate / 非标准构建**：当前不支持 `build` 字段覆盖。如果某个 source 目录有特殊构建需求（如 `krkr-extract-termux` 的三个子 crate 各有 `Cargo.toml`），通过 `subpath` 指定子目录后每个工具有自己独立的构建上下文，`dk update` 逐个 `cd <work_dir>` 处理即可。
-
-## 九、清理规则
-
-**黑名单删除**（只删已知构建垃圾）：
-
-- `target/`（Rust）
-- `build/`（C 构建目录）
-- `__pycache__/`（Python）
-- `*.o`、`*.tmp`
-
-**明确不碰**：
-
-- `source-code/` 下所有源码与资源文件
-- `modules/<id>/` 下除构建垃圾外的任何文件（`entry` 等产物）
-
-**数据文件保护**：`source-code/<source>/` 下的非源码资源（如 `target.zip`、`穹.jpg`）属于源码目录内容，清理规则按黑名单机制天然不匹配，不会被误删。
-
-## 十、`dk <id>` / `<alias>` 运行时（`main/run.sh`）
-
-```
-main/run.sh <name> [args...]
-  │
-  ├─ 1. 读 modules.json
-  │      - 不存在 → "no index, run dk index"，退出 1
-  │      - 解析失败 → "index corrupted, run dk index"
-  │
-  ├─ 2. alias_index[<name>] → canonical id
-  │      - 找不到 → "unknown module: <name>"，退出 1
-  │        （提示用 dk list 查看可用模块）
-  │
-  ├─ 3. tools[id].path → 拼接 $DK_ROOT/<path>
-  │      - 文件不存在 → "entry missing, run dk update"
-  │
-  ├─ 4. 确认可执行位（chmod +x 如缺失）
-  │      - 若为脚本，确认 shebang 存在（可选警告）
-  │
-  └─ 5. exec $DK_ROOT/<path> [args...]
-         - 工作目录 = 用户当前 $PWD（不 chdir）
-         - stdio 全部透传
-         - 环境变量 DK_ROOT 注入
-```
-
-**`exec` 而非直接调用**——信号与退出码原样透传，不多一层进程。`dk <id>` 的 PID 空间直接变成用户模块进程。
-
-**参数穿透**：`dk infile -i .` 中的 `.` 由模块自己解析成当前目录，`dk` 不修改路径。参数原样进 `argv`，不做任何转义或拦截。`--` 不需要特殊处理。
-
-**`dk run <id>` 与 `dk <id>` 等价**：`dk run` 先命中内建 `main/run.sh`，然后 `run.sh` 解析 `<id>`。
-
-## 十一、`dk list`（`main/list.sh`）
-
-**数据源**：只读 `modules.json`。
-
-```
+# 4. 验证
 dk list
-  │
-  ├─ modules.json 不存在或为空 → 提示 "no index, run dk index"
-  │
-  ├─ 读 tools，按 source 分组
-  │
-  └─ 输出表格：
-       SOURCE                     ID          VERSION   TYPE    STATUS       DESCRIPTION
-       binde二进制解包             binde       0.1.0     go      ready        binde 二进制解包工具
-       krkr-extract-termux        krkr-pimg   0.1.0     rust    ready        krkr CG 合并
-       krkr-extract-termux        krkr-tjs    0.1.0     rust    needs_build  tjs2 反编译
-       菜单/AI类                   qwen2.5     0.1.0     shell   ready        Qwen2.5 本地推理
+dk info mytool
+dk which mytool
+dk mytool --help
+
+# 5. 提交（只提交 source-code/ 与手写文件，不提交 modules/ 与 modules.json）
+git add source-code/mytool
+git commit -m "add mytool"
 ```
 
-**状态判定**（`stat` 一次 `path`）：
+### 7. 常见错误
 
-| 状态 | 条件 |
-|---|---|
-| `ready` | `path` 文件存在 |
-| `needs_build` | `path` 文件不存在（已登记索引但产物缺失） |
-| `broken` | 索引中该条缺少 `path` 或 `path` 字段格式异常 |
+| 现象 | 原因 | 解决 |
+|---|---|---|
+| `unknown module: xxx` | 索引未更新或别名写错 | 跑 `dk index` / 检查 `module.json` |
+| `entry missing` | 产物不存在 | `dk build <id>` |
+| `list` 显示 `needs_build` | 产物缺失 | 同上 |
+| `alias conflict` | 两个工具同名 | 改掉其中一个 id/alias |
+| `reserved name conflict` | id/alias 撞了内置命令 | 改名 |
+| `unknown type` | `type` 拼写错误 | 只用 6 种合法值 |
+| 改了 `module.json` 但 `dk list` 没变 | 索引未重建 | `dk index` 或 `dk build` |
+| Rust 构建找不到产物 | `entry` 与 Cargo bin 名不一致 | 对齐 `Cargo.toml` 的 `[[bin]] name` |
 
-`dk gui`（TUI）共用同一数据，颜色区分（绿/黄/红），支持选择模块查看详情与触发 `dk update <id>`。
+---
 
-## 十二、隔离原则（不可违反）
+## 新增内置命令
 
-**必须隔离**：
+内置命令无需注册，放 `main/<name>.sh` 并声明元数据注释即可：
 
-- 每个模块的编译产物、依赖、运行状态独立
-- `dk` 自身无 Cargo/Rust 项目，纯 Shell
-- Rust 模块编译用 `cargo build --release`（在 `<work_dir>` 内），不共享 `Cargo.lock`、`target/`
-- 模块崩溃、写坏数据不影响 `dk` 和其他模块（`exec` 进程级隔离）
+```bash
+#!/usr/bin/env bash
+#usage: dk foo [arg]
+#desc: 做某事的示例内置命令
+#order: 60
+#version: 0.1.0
+set -euo pipefail
 
-**必须共享**：
+DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+source "$DK_ROOT/main/_common.sh"
 
-- 入口约定：`modules/<id>/<entry>` 是 `dk` 与模块间唯一契约
-- `modules.json` 结构（第五节的 schema）是 `dk` 与所有子命令之间的稳定契约
-- 环境变量：`DK_ROOT` 注入给所有模块；`DK_VERSION` 可选
-
-## 十三、新增一个用户模块
-
-1. 在 `source-code/<source>/` 放源码与构建文件
-2. 创建 `source-code/<source>/module.json`：
-   - 单工具：顶层一个 key = 工具 id，value = `{ version, type, entry, ... }`
-   - 工具集：顶层多个 key，每个 key 是工具 id，`subpath` 指向子目录
-3. 跑 `dk update`（或 `dk update <id>`）编译并重建索引
-4. 验证 `dk <id>` / `dk <alias>` 可调用
-5. 验证 `dk list` 中显示 `ready`
-6. 提交：只提交 `source-code/<source>/` 的改动（`module.json` 与源码），**不提交 `modules/` 和 `modules.json`**
-
-## 十四、新增一个内建子命令
-
-1. 创建 `main/<name>.sh`，`#!/usr/bin/env bash`，`chmod +x`
-2. 若需要 `DK_ROOT`，按 `dk.sh` 的方式解析：`DK_ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"`
-3. 无需注册——`dk <name>` 自动可用，`<name>` 自动进入保留字
-4. 内建子命令不能被用户模块覆盖（内建优先，见 3.1 分发规则）
-
-## 十五、`.gitignore`
-
-```gitignore
-/modules/
-/modules.json
-source-code/**/target/
-source-code/**/build/
-source-code/**/__pycache__/
-source-code/**/*.o
-source-code/**/*.tmp
+# 逻辑...
 ```
 
-## 十六、AI 助手操作规则
+- `#order:` 决定在 `dk logo` 中的排序（小的在前）
+- `#version:` 会被 `dk logo` / `dk status` 读取
+- `<name>` 自动成为保留字
+- 以下划线开头的 `main/_*.sh` 是内部库：不参与分发、不算保留字、不出现在帮助里
 
-1. **改 `source-code/<source>/module.json` 时**：
-   - 顶层直接是工具 map，**不要**包 `tools` 字段
-   - 单工具只有 1 个顶层 key，工具集多个
-   - 只动 `version` / `type` / `entry` / `subpath` / `aliases` / `description` / `passthrough`
-   - **不要**加 `schema_version`
-2. **不要手写 `modules.json`**——它由 `dk index` 生成，`.gitignore` 忽略
-3. **不要提议把 `modules/` 加入 git**
-4. **不要在 `modules/<id>/` 下创建 `module.json`**——运行时投影文件已删除
-5. **新增 alias**：必须不撞现有 id、其他 alias、以及 `main/*.sh` 保留字，否则 `dk index` 报错
-6. **新增内建子命令**：只加 `main/<name>.sh`，不改 `dk.sh`，`<name>` 自动成为保留字
-7. **新增依赖**：只加在模块自己的 `go.mod` / `Cargo.toml` / `requirements.txt`，不动 dk 自身（无外部依赖）
-8. **`dk.sh` 保持极薄**：所有业务逻辑在 `main/*.sh`；`dk.sh` 只做 `main/<cmd>.sh` 存在判断 + `exec`
-9. **`modules.json` 结构是稳定契约**：改动 `module.json` 格式时只需改 `index.sh` 的解析逻辑，产出相同的 `modules.json` 结构即可；不要改 `modules.json` 的字段名或层级
-10. **alias 冲突处理**：`dk index` 与 `dk update` 预检阶段发现冲突时**中断并报错**，输出冲突双方；不要在运行时做"多个 alias 命中让用户选择"的交互
-11. **清理规则**：只删 `target/`、`build/`、`__pycache__/`、`*.o`、`*.tmp`；不碰 `source-code/` 下任何源码和资源；不碰 `modules/<id>/` 下除垃圾外的任何文件
-12. **首次使用流程**：`git clone` → `ln -s dk.sh $PREFIX/bin/dk`（或 alias）→ `dk update` 首次生成 `modules/` 和 `modules.json` → `dk list` 验证
+---
+
+## 开发者模式
+
+本地开发时创建空文件 `dev`：
+
+```bash
+touch ~/dk-dev/dev
+```
+
+- `dk update` 检测到 `dev` 会直接拦截退出，避免覆盖未推送的本地改动
+- `dk logo` 底部会显示黄色提醒
+- `.gitignore` 已忽略 `/dev`，不会被误提交
+
+需要从远程更新时：`rm dev && dk update`，或手动 `git pull`。
+
+---
+
+## 常见问题
+
+**Q: `dk <name>` 报 "no index"？**
+A: 运行 `dk index` 或 `dk build` 生成 `modules.json`。
+
+**Q: `dk list` 和 `dk status` 有什么区别？**
+A: `list` 看**有哪些工具、能不能跑**；`status` 看**系统健康**（依赖、索引一致性、冲突、仓库、磁盘）。
+
+**Q: 为什么 `modules/` 和 `modules.json` 不进 git？**
+A: 它们是派生产物。`source-code/` 才是源码与声明真相源，克隆后跑一次 `dk build` 即可重建。
+
+**Q: 改了 alias 但不改 version，`dk build` 会重编吗？**
+A: 不会重编（version 未变且产物存在），但 `dk build` 结束时会重建索引，别名生效。
+
+**Q: `dk update` 很慢？**
+A: 试试 `dk update 2`（IPv4 优选）或 `dk update 4`（CDN 节点）。
+
+---
+
+## License
+
+[MIT](LICENSE)
