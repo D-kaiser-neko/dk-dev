@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+#usage: dk build [-f] [id...]
+#desc: 增量编译版本变动或产物缺失的工具（-f 强制重编）
+#order: 40
+#version: 0.1.0
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+#usage: dk <工具> [参数...]
+#desc: 调用工具（支持 id 或别名，参数原样透传）
+#order: 0
+#version: 0.1.0
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then

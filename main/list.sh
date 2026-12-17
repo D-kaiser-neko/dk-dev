@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+#usage: dk list
+#desc: 列出所有已注册工具及编译状态
+#order: 10
+#version: 0.1.0
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then

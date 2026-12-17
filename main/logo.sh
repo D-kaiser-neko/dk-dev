@@ -1,25 +1,20 @@
 #!/usr/bin/env bash
+#usage: dk logo
+#desc: 显示本帮助信息
+#order: 999
+#version: 0.1.0
 set -euo pipefail
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+source "$DK_ROOT/main/_common.sh"
 
-# ─── 颜色（仅 TTY 输出）───
-if [ -t 1 ]; then
-  C_RESET=$'\033[0m'
-  C_BOLD=$'\033[1m'
-  C_DIM=$'\033[2m'
-  C_CYAN=$'\033[1;36m'
-  C_SKY=$'\033[1;38;5;45m'
-  C_BLUE=$'\033[1;34m'
-  C_LINK=$'\033[1;38;5;39m'
-  C_GRAY=$'\033[90m'
-  C_YELLOW=$'\033[1;33m'
-else
-  C_RESET=""; C_BOLD=""; C_DIM=""; C_CYAN=""
-  C_SKY=""; C_BLUE=""; C_LINK=""; C_GRAY=""; C_YELLOW=""
-fi
+# 提取头部字段
+extract_meta() {
+  local file="$1" key="$2"
+  sed -n "s/^#${key}:[[:space:]]*//p" "$file" | tr -d '\r' | head -n 1
+}
 
-# ─── ASCII 字符画：figlet -f slant ───
+# ─── ASCII logo：figlet -f slant ───
 render_logo() {
   if command -v figlet >/dev/null 2>&1; then
     local line n=0
@@ -40,35 +35,56 @@ render_logo() {
 
 render_logo
 
+VERSION=$(extract_meta "$DK_ROOT/main/logo.sh" version)
+[ -z "$VERSION" ] && VERSION="unknown"
+
 echo ""
-printf '  %sTermux 模块化工具调度器%s\n' "$C_DIM" "$C_RESET"
+printf '  %sTermux 模块化工具调度器  v%s%s\n' "$C_DIM" "$VERSION" "$C_RESET"
 echo ""
 printf '  %s仓库地址：%s%shttps://github.com/D-kaiser-neko/dk-dev%s\n' \
   "$C_GRAY" "$C_RESET" "$C_LINK" "$C_RESET"
 echo ""
 
-# ─── 用法 ───
+# ─── 动态用法 ───
 printf '  %s用法：%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
 
-fmt() {
-  printf '  %s%-24s%s %s%s%s\n' \
-    "$C_BOLD" "$1" "$C_RESET" \
-    "$C_DIM" "$2" "$C_RESET"
-}
+entries=$(mktemp)
+trap 'rm -f "$entries"' EXIT
 
-fmt 'dk <工具> [参数...]'      '调用工具（支持 id 或别名，参数原样透传）'
-fmt 'dk list'                  '列出所有已注册工具及编译状态'
-fmt 'dk index'                 '重建 modules.json（含别名与保留字冲突检查）'
-fmt 'dk update'                '从 GitHub 拉取最新源码并赋权'
-fmt 'dk build [-f] [id...]'    '增量编译版本变动或产物缺失的工具（-f 强制重编）'
-fmt 'dk clean [id]'            '清理编译产物（省略 id 则清空整个 modules/）'
-fmt 'dk logo'                  '显示本帮助信息'
+max_w=20
+for f in "$DK_ROOT"/main/*.sh; do
+  [ -f "$f" ] || continue
+  name=$(basename "$f" .sh)
+  case "$name" in
+    _*) continue ;;
+  esac
+
+  usage=$(extract_meta "$f" usage)
+  desc=$(extract_meta "$f" desc)
+  order=$(extract_meta "$f" order)
+
+  [ -z "$desc" ] && continue
+  [ -z "$usage" ] && usage="dk $name"
+  [ -z "$order" ] && order=999
+
+  w=$(dwidth "$usage")
+  [ "$w" -gt "$max_w" ] && max_w=$w
+
+  printf '%s\t%s\t%s\n' "$order" "$usage" "$desc" >> "$entries"
+done
+
+max_w=$((max_w + 2))
+
+sort -n -k1,1 "$entries" | while IFS=$'\t' read -r order usage desc; do
+  printf '  %s%s%s %s%s%s\n' \
+    "$C_BOLD" "$(pad "$usage" "$max_w")" "$C_RESET" \
+    "$C_DIM" "$desc" "$C_RESET"
+done
 
 echo ""
 printf '  %s文档：%s%s%s/docs/AI初始化提示.md%s\n' \
   "$C_GRAY" "$C_RESET" "$C_LINK" "$DK_ROOT" "$C_RESET"
 
-# ─── 开发者提示 ───
 if [ -f "$DK_ROOT/dev" ]; then
   echo ""
   printf '  %s⚠ 当前为开发者模式（检测到 dev 文件），dk update 将跳过远程更新%s\n' \

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+#usage: dk update
+#desc: 从 GitHub 拉取最新源码并赋权
+#order: 30
+#version: 0.1.0
 set -euo pipefail
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"

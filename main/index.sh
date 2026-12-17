@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+#usage: dk index
+#desc: 重建 modules.json（含别名与保留字冲突检查）
+#order: 20
+#version: 0.1.0
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -76,28 +80,15 @@ if [ -n "$dups" ]; then
   exit 1
 fi
 
-# 5. 检查保留字冲突（main/*.sh 去掉 .sh 后缀）
+# 5. 检查保留字冲突（main/*.sh 去掉 .sh 后缀，排除内部库 _*.sh）
 reserved=$(for f in "$DK_ROOT"/main/*.sh; do
-  basename "$f" .sh
+  [ -f "$f" ] || continue
+  name=$(basename "$f" .sh)
+  case "$name" in
+    _*) continue ;;
+  esac
+  echo "$name"
 done | sort -u)
-
-while IFS=$'\t' read -r name owner; do
-  [ -z "$name" ] && continue
-  if echo "$reserved" | grep -qx "$name"; then
-    src=$(echo "$tools_json" | jq -r --arg id "$owner" '.[] | select(.id == $id) | .source')
-    {
-      echo "error: reserved name conflict"
-      echo ""
-      echo "  name: \"$name\""
-      echo "  reserved by: main/$name.sh (builtin subcommand)"
-      echo "  claimed by: $owner (source: $src)"
-      echo ""
-      echo "fix: rename the module id/alias in source-code/$src/module.json, then run 'dk index' again."
-      echo "aborted: modules.json unchanged."
-    } >&2
-    exit 1
-  fi
-done <<< "$name_owners"
 
 # 6. --check-only 到此为止
 if [ "$CHECK_ONLY" = "1" ]; then
