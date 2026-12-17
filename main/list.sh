@@ -2,7 +2,7 @@
 #usage: dk list
 #desc: 列出所有已注册工具及编译状态
 #order: 10
-#version: 0.1.0
+#version: 0.1.1
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -11,6 +11,8 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+source "$DK_ROOT/main/_common.sh"
+
 INDEX="$DK_ROOT/modules.json"
 
 if [ ! -f "$INDEX" ]; then
@@ -18,71 +20,17 @@ if [ ! -f "$INDEX" ]; then
   exit 1
 fi
 
-count=$(jq '.tools | length' "$INDEX")
-if [ "$count" = "0" ]; then
+# 用一次 jq 输出所有行 + 空的判断
+mapfile -t rows < <(jq -r '
+  .tools | to_entries | sort_by(.value.source, .key) | .[] |
+  "\(.value.source)\t\(.key)\t\(.value.version)\t\(.value.type)\t\(.value.path)\t\(.value.description // "")"
+' "$INDEX")
+
+if [ ${#rows[@]} -eq 0 ]; then
   echo "no modules registered"
   exit 0
 fi
 
-if [ -t 1 ]; then
-  C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'
-  C_CYAN=$'\033[36m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'
-  C_BLUE=$'\033[34m'; C_MAGENTA=$'\033[35m'
-else
-  C_RESET=""; C_BOLD=""; C_DIM=""; C_CYAN=""
-  C_GREEN=""; C_YELLOW=""; C_BLUE=""; C_MAGENTA=""
-fi
-
-dwidth() {
-  local s="$1" w=0 n i c cp
-  n=${#s}
-  for ((i=0; i<n; i++)); do
-    c="${s:i:1}"
-    cp=$(printf '%d' "'$c" 2>/dev/null) || cp=32
-    if { [ "$cp" -ge 44032 ] && [ "$cp" -le 55203 ]; } || \
-       { [ "$cp" -ge 11904 ] && [ "$cp" -le 42191 ]; } || \
-       { [ "$cp" -ge 63744 ] && [ "$cp" -le 64255 ]; } || \
-       { [ "$cp" -ge 65280 ] && [ "$cp" -le 65519 ]; } || \
-       { [ "$cp" -ge 12352 ] && [ "$cp" -le 12447 ]; }; then
-      w=$((w+2))
-    else
-      w=$((w+1))
-    fi
-  done
-  echo "$w"
-}
-
-pad() {
-  local s="$1" target="$2" cur pad_n
-  cur=$(dwidth "$s")
-  pad_n=$((target - cur))
-  [ $pad_n -lt 0 ] && pad_n=0
-  printf '%s%*s' "$s" $pad_n ''
-}
-
-trunc() {
-  local s="$1" max="$2" cur
-  cur=$(dwidth "$s")
-  if [ "$cur" -le "$max" ]; then
-    printf '%s' "$s"
-  else
-    # 按字符截断并加 …
-    local out="" w=0 c i
-    for ((i=0; i<${#s}; i++)); do
-      c="${s:i:1}"
-      local cw
-      cw=$(dwidth "$c")
-      if [ $((w + cw)) -gt $((max - 1)) ]; then
-        break
-      fi
-      out+="$c"
-      w=$((w + cw))
-    done
-    printf '%s…' "$out"
-  fi
-}
-
-# 终端宽度自适应
 TERM_COLS="${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}"
 
 COL_SRC=20
@@ -90,41 +38,53 @@ COL_ID=12
 COL_VER=7
 COL_TYPE=6
 COL_STATUS=11
-FIXED=$((COL_SRC + COL_ID + COL_VER + COL_TYPE + COL_STATUS + 6)) # 含空格
+FIXED=$((COL_SRC + COL_ID + COL_VER + COL_TYPE + COL_STATUS + 6))
 DESC_MAX=$((TERM_COLS - FIXED))
 [ "$DESC_MAX" -lt 10 ] && DESC_MAX=10
 
+# ─── 表头 ───
+pad_to h_src 'SOURCE'    $COL_SRC
+pad_to h_id  'ID'        $COL_ID
+pad_to h_ver 'VER'       $COL_VER
+pad_to h_type 'TYPE'     $COL_TYPE
+pad_to h_status 'STATUS' $COL_STATUS
+
 printf '%s%s %s %s %s %s %s%s\n' \
   "$C_BOLD$C_CYAN" \
-  "$(pad 'SOURCE' $COL_SRC)" \
-  "$(pad 'ID' $COL_ID)" \
-  "$(pad 'VER' $COL_VER)" \
-  "$(pad 'TYPE' $COL_TYPE)" \
-  "$(pad 'STATUS' $COL_STATUS)" \
+  "$h_src" "$h_id" "$h_ver" "$h_type" "$h_status" \
   "DESCRIPTION" \
   "$C_RESET"
 
-printf '%s%s%s\n' "$C_DIM" "$(printf '─%.0s' $(seq 1 "$TERM_COLS"))" "$C_RESET"
+# ─── 分隔线 ───
+sep=""
+for ((i=0; i<TERM_COLS; i++)); do sep+="─"; done
+printf '%s%s%s\n' "$C_DIM" "$sep" "$C_RESET"
 
-jq -r '
-  .tools | to_entries | sort_by(.value.source, .key) | .[] |
-  "\(.value.source)\t\(.key)\t\(.value.version)\t\(.value.type)\t\(.value.path)\t\(.value.description // "")"
-' "$INDEX" | while IFS=$'\t' read -r source id version type path desc; do
+# ─── 数据行（零 fork 循环）───
+for row in "${rows[@]}"; do
+  IFS=$'\t' read -r source id version type path desc <<< "$row"
+
   if [ -f "$DK_ROOT/$path" ]; then
     status="ready"; status_color="$C_GREEN"
   else
     status="needs_build"; status_color="$C_YELLOW"
   fi
 
-  source_s=$(trunc "$source" $COL_SRC)
-  id_s=$(trunc "$id" $COL_ID)
-  desc_s=$(trunc "$desc" $DESC_MAX)
+  trunc_to source_s "$source" $COL_SRC
+  trunc_to id_s     "$id"     $COL_ID
+  trunc_to desc_s   "$desc"   $DESC_MAX
+
+  pad_to source_p "$source_s" $COL_SRC
+  pad_to id_p     "$id_s"     $COL_ID
+  pad_to ver_p    "$version"  $COL_VER
+  pad_to type_p   "$type"     $COL_TYPE
+  pad_to status_p "$status"   $COL_STATUS
 
   printf '%s%s%s %s%s%s %s%s%s %s%s%s %s%s%s %s%s%s\n' \
-    "$C_BLUE"       "$(pad "$source_s" $COL_SRC)"   "$C_RESET" \
-    "$C_BOLD"       "$(pad "$id_s" $COL_ID)"        "$C_RESET" \
-    "$C_CYAN"       "$(pad "$version" $COL_VER)"    "$C_RESET" \
-    "$C_MAGENTA"    "$(pad "$type" $COL_TYPE)"      "$C_RESET" \
-    "$status_color" "$(pad "$status" $COL_STATUS)"  "$C_RESET" \
-    "$C_DIM"        "$desc_s"                       "$C_RESET"
+    "$C_BLUE"       "$source_p" "$C_RESET" \
+    "$C_BOLD"       "$id_p"     "$C_RESET" \
+    "$C_CYAN"       "$ver_p"    "$C_RESET" \
+    "$C_MAGENTA"    "$type_p"   "$C_RESET" \
+    "$status_color" "$status_p" "$C_RESET" \
+    "$C_DIM"        "$desc_s"   "$C_RESET"
 done
