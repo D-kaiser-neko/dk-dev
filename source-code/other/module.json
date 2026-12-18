@@ -1,0 +1,8 @@
+{
+  "dos": {
+    "version": "0.1.0",
+    "type": "python",
+    "entry": "流量起飞.py",
+    "aliases": ["ddos"]
+  }
+}

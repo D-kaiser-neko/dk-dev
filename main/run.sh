@@ -2,7 +2,7 @@
 #usage: dk <工具> [参数...]
 #desc: 调用工具（支持 id 或别名，参数原样透传）
 #order: 0
-#version: 0.1.0
+#version: 0.1.1
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -11,9 +11,10 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+source "$DK_ROOT/main/_common.sh"
 
 if [ $# -lt 1 ]; then
-  echo "usage: dk <name> [args...]" >&2
+  echo "用法：dk <工具> [参数...]" >&2
   exit 1
 fi
 
@@ -27,7 +28,6 @@ if [ ! -f "$INDEX" ]; then
   exit 1
 fi
 
-# 查 alias_index 得到 canonical id
 id=$(jq -r --arg name "$name" '.alias_index[$name] // empty' "$INDEX")
 if [ -z "$id" ]; then
   echo "error: unknown module: $name" >&2
@@ -35,8 +35,9 @@ if [ -z "$id" ]; then
   exit 1
 fi
 
-# 取 path
 path=$(jq -r --arg id "$id" '.tools[$id].path // empty' "$INDEX")
+type=$(jq -r --arg id "$id" '.tools[$id].type // empty' "$INDEX")
+
 if [ -z "$path" ]; then
   echo "error: module '$id' has no path in index" >&2
   echo "hint: run 'dk index' to regenerate" >&2
@@ -46,13 +47,26 @@ fi
 full="$DK_ROOT/$path"
 if [ ! -f "$full" ]; then
   echo "error: entry missing: $path" >&2
-  echo "hint: run 'dk update $id'" >&2
+  echo "hint: run 'dk build $id'" >&2
   exit 1
 fi
 
 if [ ! -x "$full" ]; then
-  chmod +x "$full" || true
+  chmod +x "$full" 2>/dev/null || true
 fi
 
-# exec：信号与退出码透传
-exec "$full" "$@"
+case "$type" in
+  python)
+    if ! command -v python3 >/dev/null 2>&1; then
+      echo "error: python3 未安装（pkg install python）" >&2
+      exit 1
+    fi
+    exec python3 "$full" "$@"
+    ;;
+  shell)
+    exec bash "$full" "$@"
+    ;;
+  *)
+    exec "$full" "$@"
+    ;;
+esac
