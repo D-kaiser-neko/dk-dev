@@ -17,7 +17,7 @@ if [ $# -lt 1 ]; then
 fi
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
-source "$DK_ROOT/main/_common.sh"
+source "$DK_ROOT/main/_lib/common.sh"
 
 INDEX="$DK_ROOT/modules.json"
 if [ ! -f "$INDEX" ]; then

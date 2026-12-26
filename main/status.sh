@@ -6,7 +6,7 @@
 set -euo pipefail
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
-source "$DK_ROOT/main/_common.sh"
+source "$DK_ROOT/main/_lib/common.sh"
 
 # ─── 计数器 ───
 n_ok=0

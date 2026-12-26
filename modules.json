@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T23:58:05+08:00",
+  "generated_at": "2026-12-26T22:16:49+08:00",
   "tools": {
     "binde": {
       "path": "modules/binde/binde",
@@ -84,6 +84,54 @@
       ],
       "source": "spark-mcp"
     },
+    "c": {
+      "path": "modules/c/c",
+      "version": "0.0.1",
+      "type": "c",
+      "description": null,
+      "aliases": [],
+      "source": "test"
+    },
+    "go": {
+      "path": "modules/go/go",
+      "version": "0.0.1",
+      "type": "go",
+      "description": null,
+      "aliases": [],
+      "source": "test"
+    },
+    "python": {
+      "path": "modules/python/python.py",
+      "version": "0.0.1",
+      "type": "python",
+      "description": null,
+      "aliases": [],
+      "source": "test"
+    },
+    "rust": {
+      "path": "modules/rust/rust",
+      "version": "0.0.1",
+      "type": "rust",
+      "description": null,
+      "aliases": [],
+      "source": "test"
+    },
+    "shell": {
+      "path": "modules/shell/shell.sh",
+      "version": "0.0.1",
+      "type": "shell",
+      "description": null,
+      "aliases": [],
+      "source": "test"
+    },
+    "t": {
+      "path": "modules/t/t.sh",
+      "version": "0.0.1",
+      "type": "shell",
+      "description": null,
+      "aliases": [],
+      "source": "test"
+    },
     "nimail": {
       "path": "modules/nimail/mail.sh",
       "version": "0.1.0",
@@ -116,6 +164,12 @@
     "spark-mcp": "spark-mcp",
     "spark": "spark-mcp",
     "星火": "spark-mcp",
+    "c": "c",
+    "go": "go",
+    "python": "python",
+    "rust": "rust",
+    "shell": "shell",
+    "t": "t",
     "nimail": "nimail",
     "tempmail": "nimail",
     "临时邮箱": "nimail"

@@ -2,7 +2,7 @@
 #usage: dk index
 #desc: 重建 modules.json（含别名与保留字冲突检查）
 #order: 20
-#version: 0.1.0
+#version: 0.1.1
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -80,20 +80,21 @@ if [ -n "$dups" ]; then
   exit 1
 fi
 
-# 5. 检查保留字冲突（main/*.sh 去掉 .sh 后缀，排除内部库 _*.sh）
-reserved=$(for f in "$DK_ROOT"/main/*.sh; do
-  [ -f "$f" ] || continue
-  name=$(basename "$f" .sh)
-  case "$name" in
-    _*) continue ;;
-  esac
-  echo "$name"
-done | sort -u)
-
-# 6. --check-only 到此为止
-if [ "$CHECK_ONLY" = "1" ]; then
-  exit 0
-fi
+# 5. 检查保留字冲突（main/*.sh 名 + main/*/ 目录名，排除 _*）
+shopt -s nullglob
+reserved=$(
+  for f in "$DK_ROOT"/main/*.sh "$DK_ROOT"/main/*/; do
+    [ -e "$f" ] || continue
+    if [ -d "$f" ]; then
+      name=$(basename "$f")
+    else
+      name=$(basename "$f" .sh)
+    fi
+    case "$name" in _*) continue ;; esac
+    echo "$name"
+  done | sort -u
+)
+shopt -u nullglob
 
 # 7. 生成 tools map（path 从 id + entry 拼出）
 tools_map=$(echo "$tools_json" | jq '

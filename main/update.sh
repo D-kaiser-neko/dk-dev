@@ -129,11 +129,8 @@ fi
 # ─── 赋权 ───
 chmod +x "$DK_ROOT/dk.sh" 2>/dev/null || true
 if [ -d "$DK_ROOT/main" ]; then
-  chmod +x "$DK_ROOT/main"/*.sh 2>/dev/null || true
+  find "$DK_ROOT/main" -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null || true
 fi
-
-printf '%s✔ 更新完成%s\n' "$C_GREEN" "$C_RESET"
-echo ""
 
 # ─── 重建索引 ───
 if command -v jq >/dev/null 2>&1 && [ -x "$DK_ROOT/main/index.sh" ]; then

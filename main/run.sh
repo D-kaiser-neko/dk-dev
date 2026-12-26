@@ -11,7 +11,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
-source "$DK_ROOT/main/_common.sh"
+source "$DK_ROOT/main/_lib/common.sh"
 
 if [ $# -lt 1 ]; then
   echo "用法：dk <工具> [参数...]" >&2

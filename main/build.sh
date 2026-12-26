@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-#usage: dk build [-f] [id...]
-#desc: 增量编译版本变动或产物缺失的工具（-f 强制重编）
+#usage: dk build [-f] [-v] [id...]
+#desc: 增量编译版本变动或产物缺失的工具（-f 强制重编，-v 显示编译输出）
 #order: 40
-#version: 0.1.1
+#version: 0.1.2
 set -euo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -11,19 +11,22 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
-source "$DK_ROOT/main/_common.sh"
+source "$DK_ROOT/main/_lib/common.sh"
 
 FORCE=0
+VERBOSE=0
 TARGETS=()
 
 for arg in "$@"; do
   case "$arg" in
     -f|--force) FORCE=1 ;;
+    -v|--verbose) VERBOSE=1 ;;
     -h|--help)
-      echo "用法：dk build [-f|--force] [id...]"
+      echo "用法：dk build [-f|--force] [-v|--verbose] [id...]"
       echo "  (无 id)       检查全部工具，编译版本变动或产物缺失的"
       echo "  <id>          仅检查/编译指定工具（可多个）"
       echo "  -f, --force   忽略版本，强制重编"
+      echo "  -v, --verbose 显示编译输出（Rust 默认显示原生进度）"
       exit 0
       ;;
     -*) echo "unknown option: $arg" >&2; exit 1 ;;
@@ -31,12 +34,8 @@ for arg in "$@"; do
   esac
 done
 
-# ─────── helpers ───────
-
 build_tool() {
   local type="$1" work_dir="$2" out="$3" entry="$4"
-  local out_dir
-  out_dir=$(dirname "$out")
 
   case "$type" in
     go)
@@ -101,11 +100,11 @@ progress_bar() {
   printf '%s%s%s' "$C_CYAN" "$bar" "$C_RESET"
 }
 
-# ─────── 1. 预检（alias / 保留字冲突）───────
+# ─────── 1. 预检 ───────
 
 "$DK_ROOT/main/index.sh" --check-only
 
-# ─────── 2. 收集要处理的工具列表 ───────
+# ─────── 2. 收集工具列表 ───────
 
 mkdir -p "$DK_ROOT/modules"
 
@@ -216,28 +215,61 @@ while IFS=$'\t' read -r source_name id version type entry subpath; do
   log=$(mktemp)
   SECONDS=0
 
-  if [ -t 1 ]; then
-    printf '%s%s构建中…%s' "$prefix" "$C_YELLOW" "$C_RESET"
+  # 决定是否实时透传编译输出
+  # · -v 时全部透传
+  # · 默认：rust 在 TTY 下透传（cargo 自带进度），其他静默
+  should_stream=0
+  [ "$VERBOSE" = "1" ] && should_stream=1
+  if [ "$type" = "rust" ] && [ -t 1 ]; then
+    should_stream=1
   fi
 
-  if build_tool "$type" "$work_dir" "$out" "$entry" >"$log" 2>&1 && [ -f "$out" ]; then
-    success=$((success + 1))
-    elapsed=$SECONDS
+  rc=0
+  if [ "$should_stream" = "1" ]; then
+    # 打印"编译中…" 单独一行，下面透传原生输出
+    printf '%s%s编译中…%s\n' "$prefix" "$C_YELLOW" "$C_RESET"
+
+    case "$type" in
+      rust)
+        (cd "$work_dir" && cargo build --release 2>&1) | tee "$log" | sed 's/^/      /'
+        rc=${PIPESTATUS[0]}
+        if [ $rc -eq 0 ]; then
+          cp "$work_dir/target/release/$entry" "$out" || rc=$?
+        fi
+        ;;
+      *)
+        build_tool "$type" "$work_dir" "$out" "$entry" 2>&1 | tee "$log" | sed 's/^/      /'
+        rc=${PIPESTATUS[0]}
+        ;;
+    esac
+  else
+    # 静默：单行进度，完成后原地替换
+    if [ -t 1 ]; then
+      printf '%s%s构建中…%s' "$prefix" "$C_YELLOW" "$C_RESET"
+    fi
+    if build_tool "$type" "$work_dir" "$out" "$entry" >"$log" 2>&1; then
+      rc=0
+    else
+      rc=1
+    fi
     if [ -t 1 ]; then
       printf '\r\033[2K'
     fi
+  fi
+
+  elapsed=$SECONDS
+
+  if [ $rc -eq 0 ] && [ -f "$out" ]; then
+    success=$((success + 1))
     printf '%s%s✓ ok%s %s(%ds)%s\n' \
       "$prefix" "$C_GREEN" "$C_RESET" "$C_GRAY" "$elapsed" "$C_RESET"
     clean_junk "$work_dir"
   else
     failed=$((failed + 1))
-    elapsed=$SECONDS
-    if [ -t 1 ]; then
-      printf '\r\033[2K'
-    fi
     printf '%s%s✗ 失败%s %s(%ds)%s\n' \
       "$prefix" "$C_RED" "$C_RESET" "$C_GRAY" "$elapsed" "$C_RESET"
-    if [ -s "$log" ]; then
+    # 静默模式下才需要打印 log（流式模式用户已经看过输出）
+    if [ "$should_stream" = "0" ] && [ -s "$log" ]; then
       sed 's/^/      /' "$log" | tail -n 20
     fi
   fi
