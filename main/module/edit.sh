@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-#usage: dk module edit <source>
-#desc: 编辑 source-code/<source>/module.json
-#order: 36
-#version: 0.1.0
-set -euo pipefail
+# 双模式：edit_module_json()（dk module edit 直接执行 / 被 auto source）
+# 流程：模板编辑 → 解析校验 → 写入 → 冲突预检（失败回滚）→ index → build
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)}"
 source "$DK_ROOT/main/_lib/common.sh"
 source "$DK_ROOT/main/module/trans.sh"
+source "$DK_ROOT/main/module/_lib/校验.sh"
 
-# ─── 核心编辑流程（被 auto.sh 复用）───
-# 参数：$1 = source_name，$2 = 初始 JSON 文件路径
-# 函数定义改为接收第三个参数 force_save（默认 0）
+# edit_module_json <source> <init_json> [force_save]
+# force_save=1：无改动也保存（auto 新建场景）；默认 0：无改动退出不保存
 edit_module_json() {
   local source_name="$1"
   local init_json="$2"
@@ -19,18 +16,15 @@ edit_module_json() {
   local source_dir="$DK_ROOT/source-code/$source_name"
   local module_json="$source_dir/module.json"
 
-  # 选择编辑器（不变）
   local EDITOR_BIN="${VISUAL:-${EDITOR:-}}"
   if [ -z "$EDITOR_BIN" ]; then
     local c
     for c in nano vim vi; do
-      if command -v "$c" >/dev/null 2>&1; then
-        EDITOR_BIN="$c"; break
-      fi
+      if have "$c"; then EDITOR_BIN="$c"; break; fi
     done
   fi
   if [ -z "$EDITOR_BIN" ]; then
-    echo "error: 未找到编辑器，请设置 \$EDITOR" >&2
+    err "未找到编辑器，请设置 \$EDITOR"
     return 1
   fi
 
@@ -45,7 +39,6 @@ edit_module_json() {
 
   "$EDITOR_BIN" "$tmp_tpl"
 
-  # ★ 关键改动：force_save=1 时跳过 cmp 检查
   if [ "$force_save" != "1" ] && cmp -s "$tmp_tpl_orig" "$tmp_tpl"; then
     echo "无改动，退出"
     return 0
@@ -53,25 +46,7 @@ edit_module_json() {
 
   template_to_json "$tmp_tpl" > "$tmp_json"
 
-  # 校验
-  if ! jq -e 'length > 0' "$tmp_json" >/dev/null 2>&1; then
-    echo "error: 模板解析为空" >&2
-    return 1
-  fi
-
-  local missing
-  missing=$(jq -r 'to_entries[] | select((.value.version // "") == "" or (.value.type // "") == "" or (.value.entry // "") == "") | .key' "$tmp_json")
-  if [ -n "$missing" ]; then
-    echo "error: 以下工具缺少必填字段（version / type / entry）：" >&2
-    echo "$missing" | sed 's/^/  - /' >&2
-    return 1
-  fi
-
-  local bad_type
-  bad_type=$(jq -r 'to_entries[] | select(.value.type | IN("go","c","rust","python","shell","binary") | not) | "  - \(.key): \(.value.type)"' "$tmp_json")
-  if [ -n "$bad_type" ]; then
-    echo "error: type 非法（只能是 go / c / rust / python / shell / binary）：" >&2
-    echo "$bad_type" >&2
+  if ! validate_module_json "$tmp_json"; then
     return 1
   fi
 
@@ -84,10 +59,9 @@ edit_module_json() {
   fi
   cp "$tmp_json" "$module_json"
 
-  # 冲突校验
-  if ! "$DK_ROOT/main/index.sh" --check-only >/dev/null 2>&1; then
+  if ! bash "$DK_ROOT/main/index.sh" --check-only >/dev/null 2>&1; then
     echo "" >&2
-    "$DK_ROOT/main/index.sh" --check-only >&2 || true
+    bash "$DK_ROOT/main/index.sh" --check-only >&2 || true
     if [ -n "$backup" ]; then
       cp "$backup" "$module_json"
       echo "已恢复原始 module.json" >&2
@@ -104,15 +78,13 @@ edit_module_json() {
   echo "已写入 $module_json"
   echo ""
 
-  # 重建索引（保证 alias / description 最新）
-  "$DK_ROOT/main/index.sh" >/dev/null 2>&1 || true
+  bash "$DK_ROOT/main/index.sh" >/dev/null 2>&1 || true
 
-  # 自动 build 该 source 下的所有工具
   local ids
   mapfile -t ids < <(jq -r 'keys[]' "$tmp_json")
   if [ ${#ids[@]} -gt 0 ]; then
     echo "编译 ${#ids[@]} 个工具 ..."
-    if "$DK_ROOT/main/build.sh" "${ids[@]}"; then
+    if bash "$DK_ROOT/main/build/main.sh" "${ids[@]}"; then
       echo ""
       printf '%s完成%s\n' "$C_GREEN" "$C_RESET"
     else
@@ -124,7 +96,7 @@ edit_module_json() {
   return 0
 }
 
-# ─── CLI 入口（被 dk module edit 直接调用时）───
+# ─── CLI 入口（dk module edit 直接调用时）───
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   if [ $# -lt 1 ]; then
     echo "用法：dk module edit <source>" >&2
@@ -138,12 +110,11 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   module_json="$source_dir/module.json"
 
   if [ ! -d "$source_dir" ]; then
-    echo "error: source 目录不存在: $source_dir" >&2
+    err "source 目录不存在: $source_dir"
     exit 1
   fi
-
   if [ ! -f "$module_json" ]; then
-    echo "error: $module_json 不存在" >&2
+    err "$module_json 不存在"
     echo "hint: dk module auto $source_name" >&2
     exit 1
   fi

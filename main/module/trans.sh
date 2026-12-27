@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-#usage: dk module trans <op> <file>
-#desc: 模板与 JSON 双向转换
-#order: 39
-#version: 0.1.0
-set -euo pipefail
+# 双模式：json_to_template / template_to_json（dk module trans 直接执行 / 被 edit/auto source）
+# 模板为纯 key: value（冒号不对齐）；含 passthrough；alias 逗号拆分
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)}"
 source "$DK_ROOT/main/_lib/common.sh"
@@ -105,7 +102,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     to-template|j2t) json_to_template "$file" ;;
     to-json|t2j)     template_to_json "$file" ;;
     *)
-      echo "error: 未知操作: $op" >&2
+      err "trans: 未知操作: $op"
       echo "用法：dk module trans <to-template|to-json> <file>" >&2
       exit 1
       ;;
