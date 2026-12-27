@@ -1,0 +1,1 @@
+{"name": "clean", "usage": "dk clean [id]", "desc": "清理编译产物（省略 id 则清空整个 modules/）", "order": 50, "version": "0.2.0"}
