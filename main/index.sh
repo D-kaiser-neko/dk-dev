@@ -1,139 +1,173 @@
 #!/usr/bin/env bash
-#usage: dk index
+#usage: dk index [--check-only]
 #desc: 重建 modules.json（含别名与保留字冲突检查）
 #order: 20
-#version: 0.1.1
+#version: 0.2.0
 set -euo pipefail
 
-if ! command -v jq >/dev/null 2>&1; then
-  echo "error: jq is required. install: pkg install jq" >&2
-  exit 1
-fi
-
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
+source "$DK_ROOT/main/_lib/common.sh"
+require jq "pkg install jq"
 
 CHECK_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --check-only) CHECK_ONLY=1 ;;
-    *) echo "unknown arg: $arg" >&2; exit 1 ;;
+    -h|--help)
+      echo "用法：dk index [--check-only]"
+      echo "  --check-only  只做冲突/一致性校验，不写 modules.json"
+      exit 0
+      ;;
+    *) err "index: unknown arg: $arg"; exit 1 ;;
   esac
 done
 
-# 1. 扫描 source-code/*/module.json
+# ─── 1. 扫描 source-code/*/module.json ───
+shopt -s nullglob
 module_files=("$DK_ROOT"/source-code/*/module.json)
+shopt -u nullglob
 
-# 没有 source-code/module.json 时，生成空索引
-if [ ! -e "${module_files[0]}" ]; then
+if [ ${#module_files[@]} -eq 0 ]; then
   if [ "$CHECK_ONLY" = "1" ]; then
     exit 0
   fi
-  generated_at=$(date -Iseconds)
-  jq -n --arg ts "$generated_at" '{
-    generated_at: $ts,
-    tools: {},
-    alias_index: {}
-  }' > "$DK_ROOT/modules.json.tmp"
+  jq -n --arg ts "$(date -Iseconds)" \
+    '{generated_at: $ts, tools: {}, alias_index: {}}' > "$DK_ROOT/modules.json.tmp"
   mv "$DK_ROOT/modules.json.tmp" "$DK_ROOT/modules.json"
   echo "index generated (empty): $DK_ROOT/modules.json"
   exit 0
 fi
 
-# 2. 展开所有工具（顶层 key 即工具 id），附加 source 字段
-tools_json=$(for file in "${module_files[@]}"; do
-  source_name=$(basename "$(dirname "$file")")
-  jq --arg source "$source_name" '
-    to_entries[] | .value + {id: .key, source: $source}
-  ' "$file"
-done | jq -s '.')
+# ─── 2. 一次 jq -s 展开全部工具（source 名按文件序 zip）───
+src_list=""
+for f in "${module_files[@]}"; do
+  d="${f%/module.json}"
+  src_list+="${d##*/}"$'\n'
+done
 
-# 3. 收集所有可解析名（id + aliases）→ owner
-name_owners=$(echo "$tools_json" | jq -r '
-  [.[] |
-    .id as $owner |
-    ([{name: $owner, owner: $owner}] +
-     ((.aliases // []) | map({name: ., owner: $owner})))
-  ] | flatten | .[] | "\(.name)\t\(.owner)"
+tools_json=$(jq -s --arg srcs "$src_list" '
+  ($srcs | split("\n") | map(select(length > 0))) as $names |
+  [ to_entries[] | .key as $i | .value | to_entries[] |
+    .value + {id: .key, source: $names[$i]} ]
+' "${module_files[@]}")
+
+# ─── 3. 保留字集合 = main/*.sh 名 + main/*/ 目录名（排除 _*）───
+reserved=""
+for f in "$DK_ROOT"/main/*.sh "$DK_ROOT"/main/*/; do
+  [ -e "$f" ] || continue
+  if [ -d "$f" ]; then
+    name="${f%/}"
+    name="${name##*/}"
+  else
+    name="${f##*/}"
+    name="${name%.sh}"
+  fi
+  case "$name" in _*) continue ;; esac
+  reserved+="$name"$'\n'
+done
+
+# ─── 4. 冲突检查（alias 全局唯一 / 不撞保留字 / id 合法）───
+conflicts=$(printf '%s' "$tools_json" | jq -r --arg reserved "$reserved" '
+  ($reserved | split("\n") | map(select(length > 0))) as $res |
+  [ .[] | .id as $o |
+    ([{name: $o, owner: $o}] + ((.aliases // []) | map({name: ., owner: $o}))) ]
+  | flatten | unique |
+  ( group_by(.name) | map(select(length > 1)) | .[] |
+    "alias\t\(.[0].name)\t\([.[].owner] | unique | join(","))" ),
+  ( .[] | select(.name as $n | $res | index($n)) |
+    "reserved\t\(.name)\t\(.owner)" )
 ')
 
-# 4. 检查别名冲突（含 id vs id / id vs alias / alias vs alias）
-dups=$(echo "$name_owners" | cut -f1 | sort | uniq -d)
+badids=$(printf '%s' "$tools_json" | jq -r '
+  .[] | select(.id | test("^[a-z0-9._-]+$") | not) |
+  "badid\t\(.id)\t\(.source)"
+')
 
-if [ -n "$dups" ]; then
+# ─── 5. meta.json name 与物理名一致性 ───
+meta_files=()
+meta_names=""
+for f in "$DK_ROOT"/main/*/meta.json "$DK_ROOT"/main/*/*.meta.json; do
+  [ -f "$f" ] || continue
+  d="${f%/*}"
+  d="${d##*/}"
+  case "$d" in _*) continue ;; esac
+  base="${f##*/}"
+  if [ "$base" = "meta.json" ]; then
+    expect="$d"
+  else
+    expect="${base%.meta.json}"
+  fi
+  meta_files+=("$f")
+  meta_names+="$expect"$'\n'
+done
+
+meta_bad=""
+if [ ${#meta_files[@]} -gt 0 ]; then
+  meta_bad=$(jq -s -r --arg names "$meta_names" '
+    ($names | split("\n") | map(select(length > 0))) as $ns |
+    to_entries[] | select(.value.name != $ns[.key]) |
+    "name\t\($ns[.key])\t\(.value.name // "<missing>")"
+  ' "${meta_files[@]}")
+fi
+
+if [ -n "$conflicts" ] || [ -n "$badids" ] || [ -n "$meta_bad" ]; then
   {
-    echo "error: alias conflict detected"
+    echo "error: index 校验失败"
     echo ""
-    while IFS= read -r name; do
-      [ -z "$name" ] && continue
-      echo "  name: \"$name\""
-      owners=$(echo "$name_owners" | awk -F'\t' -v n="$name" '$1 == n {print $2}' | sort -u)
-      while IFS= read -r owner; do
-        [ -z "$owner" ] && continue
-        src=$(echo "$tools_json" | jq -r --arg id "$owner" '.[] | select(.id == $id) | .source')
-        echo "  claimed by: $owner (source: $src)"
-      done <<< "$owners"
-    done <<< "$dups"
+    while IFS=$'\t' read -r kind a b; do
+      [ -z "$kind" ] && continue
+      case "$kind" in
+        alias)
+          echo "  alias conflict: \"$a\""
+          IFS=',' read -ra owners <<< "$b"
+          for o in "${owners[@]}"; do
+            src=$(printf '%s' "$tools_json" | jq -r --arg id "$o" '.[] | select(.id == $id) | .source' | head -1)
+            echo "    claimed by: $o (source: $src)"
+          done
+          ;;
+        reserved)
+          echo "  reserved name conflict: \"$a\"（内置保留字，claimed by: $b）"
+          ;;
+        badid)
+          echo "  invalid id: \"$a\"（只允许小写字母/数字/-/_/.，source: $b）"
+          ;;
+        name)
+          echo "  meta name mismatch: 物理名 \"$a\" ≠ meta.name \"$b\""
+          ;;
+      esac
+    done <<< "$conflicts"$'\n'"$badids"$'\n'"$meta_bad"
     echo ""
-    echo "fix: rename one of the conflicting names, then run 'dk index' again."
+    echo "fix: 改掉冲突项后重试 'dk index'"
     echo "aborted: modules.json unchanged."
   } >&2
   exit 1
 fi
 
-# 5. 检查保留字冲突（main/*.sh 名 + main/*/ 目录名，排除 _*）
-shopt -s nullglob
-reserved=$(
-  for f in "$DK_ROOT"/main/*.sh "$DK_ROOT"/main/*/; do
-    [ -e "$f" ] || continue
-    if [ -d "$f" ]; then
-      name=$(basename "$f")
-    else
-      name=$(basename "$f" .sh)
-    fi
-    case "$name" in _*) continue ;; esac
-    echo "$name"
-  done | sort -u
-)
-shopt -u nullglob
+if [ "$CHECK_ONLY" = "1" ]; then
+  exit 0
+fi
 
-# 7. 生成 tools map（path 从 id + entry 拼出）
-tools_map=$(echo "$tools_json" | jq '
-  map({
-    key: .id,
-    value: {
-      path: "modules/\(.id)/\(.entry)",
-      version: .version,
-      type: .type,
-      description: .description,
-      aliases: (.aliases // []),
-      source: .source
-    }
-  }) | from_entries
-')
-
-# 8. 生成 alias_index（id → id，alias → id）
-alias_index=$(echo "$tools_json" | jq '
-  [.[] |
-    .id as $owner |
-    (((.aliases // []) as $aliases | ([$owner] + $aliases))
-     | map({key: ., value: $owner}))
-  ] | add // [] | from_entries
-')
-
-# 9. 组合并原子写入
-generated_at=$(date -Iseconds)
-
-jq -n \
-  --arg ts "$generated_at" \
-  --argjson tools "$tools_map" \
-  --argjson alias_index "$alias_index" \
-  '{
+# ─── 6. 生成 modules.json（稳定契约），原子写入 ───
+jq -n --arg ts "$(date -Iseconds)" --argjson tools "$tools_json" '
+  {
     generated_at: $ts,
-    tools: $tools,
-    alias_index: $alias_index
-  }' > "$DK_ROOT/modules.json.tmp"
-
+    tools: ($tools | map({
+      key: .id,
+      value: {
+        path: "modules/\(.id)/\(.entry)",
+        version: .version,
+        type: .type,
+        description: (.description // ""),
+        aliases: (.aliases // []),
+        source: .source
+      }
+    }) | from_entries),
+    alias_index: ([$tools[] | .id as $o |
+      (([$o] + (.aliases // [])) | map({key: ., value: $o}))]
+      | flatten | from_entries)
+  }
+' > "$DK_ROOT/modules.json.tmp"
 mv "$DK_ROOT/modules.json.tmp" "$DK_ROOT/modules.json"
 
 echo "index generated: $DK_ROOT/modules.json"
-echo "  tools: $(echo "$tools_map" | jq 'length')"
+echo "  tools: $(printf '%s' "$tools_json" | jq 'length')"
