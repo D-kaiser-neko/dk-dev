@@ -1,50 +1,8 @@
 {
-  "c": {
-    "version": "0.0.1",
-    "type": "c",
-    "entry": "c",
-    "subpath": "test-c",
-    "aliases": [],
-    "passthrough": true
-  },
-  "go": {
-    "version": "0.0.1",
-    "type": "go",
-    "entry": "go",
-    "subpath": "test-go",
-    "aliases": [],
-    "passthrough": true
-  },
-  "python": {
-    "version": "0.0.1",
-    "type": "python",
-    "entry": "python.py",
-    "subpath": "test-python",
-    "aliases": [],
-    "passthrough": true
-  },
-  "rust": {
-    "version": "0.0.1",
-    "type": "rust",
-    "entry": "rust",
-    "subpath": "test-rust",
-    "aliases": [],
-    "passthrough": true
-  },
-  "shell": {
-    "version": "0.0.1",
-    "type": "shell",
-    "entry": "shell.sh",
-    "subpath": "test-shell",
-    "aliases": [],
-    "passthrough": true
-  },
-  "t": {
-    "version": "0.0.1",
-    "type": "shell",
-    "entry": "t.sh",
-    "subpath": "test-tools",
-    "aliases": [],
-    "passthrough": true
-  }
+  "c":      { "version": "0.0.1", "type": "c",      "entry": "c",         "subpath": "test-c",      "aliases": [], "passthrough": true, "description": "C 测试" },
+  "go":     { "version": "0.0.1", "type": "go",     "entry": "go",        "subpath": "test-go",     "aliases": [], "passthrough": true, "description": "Go 测试" },
+  "python": { "version": "0.0.1", "type": "python", "entry": "python.py", "subpath": "test-python", "aliases": [], "passthrough": true, "description": "Python 测试" },
+  "rust":   { "version": "0.0.1", "type": "rust",   "entry": "rust",      "subpath": "test-rust",   "aliases": [], "passthrough": true, "description": "Rust 测试" },
+  "shell":  { "version": "0.0.1", "type": "shell",  "entry": "shell.sh",  "subpath": "test-shell",  "aliases": [], "passthrough": true, "description": "Shell 测试" },
+  "t":      { "version": "0.0.1", "type": "shell",  "entry": "t.sh",      "subpath": "test-tools",  "aliases": [], "passthrough": true, "description": "tools 测试" }
 }
