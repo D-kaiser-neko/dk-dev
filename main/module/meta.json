@@ -1,0 +1,1 @@
+{"name": "module", "usage": "dk module <subcommand>", "desc": "模块清单管理", "order": 35, "version": "0.2.0"}

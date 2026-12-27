@@ -1,0 +1,1 @@
+{"name": "edit", "usage": "dk module edit <source>", "desc": "编辑 source-code/<source>/module.json", "order": 37, "version": "0.2.0"}

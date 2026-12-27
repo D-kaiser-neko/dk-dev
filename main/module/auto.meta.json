@@ -1,0 +1,1 @@
+{"name": "auto", "usage": "dk module auto [source]", "desc": "自动扫描目录并生成预填的 module.json（已存在则进编辑）", "order": 36, "version": "0.2.0"}
