@@ -1,0 +1,1 @@
+{"name": "list", "usage": "dk list [all]", "desc": "列出所有已注册工具及编译状态", "order": 10, "version": "0.2.0"}
