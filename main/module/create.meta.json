@@ -1,0 +1,1 @@
+{"name": "create", "usage": "dk module create -i <path> -name <id> [-alias <a>]", "desc": "一键创建：复制源码到 source-code/ 并生成 module.json", "order": 38, "version": "0.1.0"}

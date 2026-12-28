@@ -1,0 +1,1 @@
+{"name": "build", "usage": "dk build [-f] [-v] [id...]", "desc": "增量编译版本变动或产物缺失的工具（-f 强制，-v 显示输出）", "order": 40, "version": "0.2.0"}

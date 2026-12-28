@@ -1,0 +1,1 @@
+{"name": "update", "usage": "dk update [1|2|3|4]", "desc": "从 GitHub 拉取最新源码并赋权（可选镜像线路 1/2/3/4）", "order": 30, "version": "0.2.0"}

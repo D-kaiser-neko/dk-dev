@@ -2,11 +2,12 @@
 #usage: dk edit <name>
 #desc: 编辑工具对应的 module.json（支持 id / alias / source）
 #order: 11
-#version: 0.1.0
+#version: 0.2.0
 set -euo pipefail
 
 DK_ROOT="${DK_ROOT:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
 source "$DK_ROOT/main/_lib/common.sh"
+source "$DK_ROOT/main/_lib/tools.sh"
 
 if [ $# -lt 1 ]; then
   echo "用法：dk edit <name>" >&2
@@ -16,15 +17,12 @@ if [ $# -lt 1 ]; then
 fi
 
 name="$1"
-INDEX="$DK_ROOT/modules.json"
 source_name=""
 
 # 1. 通过索引找（tool id 或 alias）
-if [ -f "$INDEX" ] && command -v jq >/dev/null 2>&1; then
-  id=$(jq -r --arg n "$name" '.alias_index[$n] // empty' "$INDEX" 2>/dev/null || echo "")
-  if [ -n "$id" ]; then
-    source_name=$(jq -r --arg id "$id" '.tools[$id].source // empty' "$INDEX" 2>/dev/null || echo "")
-  fi
+if have jq && tool_exists "$name"; then
+  id=$(get_tool_id "$name")
+  source_name=$(get_tool_field "$id" source)
 fi
 
 # 2. 索引找不到时，直接当 source 名
@@ -35,9 +33,9 @@ if [ -z "$source_name" ]; then
 fi
 
 if [ -z "$source_name" ]; then
-  echo "error: 找不到对应的 source: $name" >&2
+  err "edit: 找不到对应的 source: $name"
   echo "hint: dk list 查看可用工具，或直接指定 source：dk module edit <source>" >&2
   exit 1
 fi
 
-exec "$DK_ROOT/main/module/edit.sh" "$source_name"
+exec bash "$DK_ROOT/main/module/edit.sh" "$source_name"
